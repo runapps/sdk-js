@@ -137,7 +137,7 @@ While developing locally, before a bundle exists, send the text inline as `promp
 
 Upload your build as a **zip** on the app's publish page:
 
-- **Size.** Up to 50 MB.
+- **Size.** Up to 100 MB.
 - **Entry page.** The zip needs at least one HTML file. `index.html` is the default page, and you can pick another.
 - **Asset paths.** Your app runs at the root of its own address, so absolute paths such as `/assets/app.js` work.
 - **Client-side routing.** A request for a path without a file extension that doesn't exist, such as `/settings`, gets your entry page.
