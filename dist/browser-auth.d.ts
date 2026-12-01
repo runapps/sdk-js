@@ -102,6 +102,8 @@ export declare class BrowserAuth {
     private parentHandshake;
     private signingIn;
     constructor(opts?: BrowserAuthOptions);
+    /** The token held now, if fresh — never signs in. */
+    peekToken: () => string | null;
     /** Public token-fetcher; pass to RunApps as `apiKeyResolver`. */
     getToken: () => Promise<string>;
     /** Subscribe to (re)acquisition events. Returns an unsubscribe fn. */

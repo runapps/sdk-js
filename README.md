@@ -520,7 +520,11 @@ const img = await client.image.generate("MiniMax Image-01", {
   reference_image_urls: ["https://…"],
 });
 await client.image.edit("GPT Image", { image: { data: bytes, filename: "photo.png" }, prompt: "add a party hat" });
-// generateAsync, or submitGenerate + getAsyncStatus, for jobs longer than about 100 s
+// generateAsync, or submitGenerate + getAsyncStatus, for jobs longer than about 100 s.
+// onProgress gets { progress (0-100, 0 = unknown), eta_s?, stage? } whenever they change.
+const big = await client.image.generateAsync("Qwen-Image 2.1", { prompt: "a lighthouse at dusk", resolution: "2K" }, {
+  onProgress: ({ progress, eta_s, stage }) => console.log(progress, eta_s, stage), // 37 61 "denoising, step 14 of 40"
+});
 
 // Upscale (tag "upscale"): no prompt; variant and scale pick the model and size.
 const hd = await client.image.generateAsync("Topaz Upscale", {

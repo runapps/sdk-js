@@ -4,6 +4,7 @@ export class Transport {
     apiKey;
     apiKeyResolver;
     onUnauthorized;
+    peekToken;
     fetchImpl;
     constructor(opts) {
         if (!opts.apiKey && !opts.apiKeyResolver) {
@@ -13,6 +14,7 @@ export class Transport {
         this.apiKey = opts.apiKey;
         this.apiKeyResolver = opts.apiKeyResolver;
         this.onUnauthorized = opts.onUnauthorized;
+        this.peekToken = opts.peekToken;
         // Bind to globalThis when using the platform's native fetch.
         // Without binding, `this.fetchImpl(...)` invokes with `this`
         // pointing at the Transport instance, and the browser's
@@ -117,9 +119,21 @@ export class Transport {
      *  token — in browser sign-in mode that would send a signed-out user to
      *  the sign-in page just to read the model catalogue. */
     async getPublicJSON(path, init) {
+        // A public route may show a signed-in caller more (models an admin
+        // opened to them): send the token the client already holds, if any.
+        let token;
+        if (init?.withHeldToken) {
+            try {
+                token = this.peekToken ? this.peekToken() : this.apiKey;
+            }
+            catch {
+                token = null;
+            }
+        }
         const resp = await this.fetchImpl(this.resolve(path), {
             method: "GET",
             cache: "no-store",
+            ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
             ...(init?.signal ? { signal: init.signal } : {}),
         });
         if (!resp.ok) {

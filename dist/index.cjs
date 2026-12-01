@@ -105,6 +105,7 @@ var Transport = class {
     __publicField(this, "apiKey");
     __publicField(this, "apiKeyResolver");
     __publicField(this, "onUnauthorized");
+    __publicField(this, "peekToken");
     __publicField(this, "fetchImpl");
     if (!opts.apiKey && !opts.apiKeyResolver) {
       throw new Error(
@@ -115,6 +116,7 @@ var Transport = class {
     this.apiKey = opts.apiKey;
     this.apiKeyResolver = opts.apiKeyResolver;
     this.onUnauthorized = opts.onUnauthorized;
+    this.peekToken = opts.peekToken;
     this.fetchImpl = opts.fetchImpl ?? fetch.bind(globalThis);
   }
   /** Absolute URLs pass through; paths are joined to the base. The files
@@ -207,9 +209,18 @@ var Transport = class {
    *  token — in browser sign-in mode that would send a signed-out user to
    *  the sign-in page just to read the model catalogue. */
   async getPublicJSON(path, init) {
+    let token;
+    if (init?.withHeldToken) {
+      try {
+        token = this.peekToken ? this.peekToken() : this.apiKey;
+      } catch {
+        token = null;
+      }
+    }
     const resp = await this.fetchImpl(this.resolve(path), {
       method: "GET",
       cache: "no-store",
+      ...token ? { headers: { Authorization: `Bearer ${token}` } } : {},
       ...init?.signal ? { signal: init.signal } : {}
     });
     if (!resp.ok) {
@@ -981,14 +992,15 @@ var ModelsService = class {
   }
   /**
    * List models available on the gateway. Pass `{ capability: "..." }` to
-   * filter server-side. Needs no sign-in or key.
+   * filter server-side. Needs no sign-in or key; a client already signed in
+   * (or given a key) also gets the models an admin opened to that user only.
    */
   async list(opts = {}, init) {
     let path = "/v1/models";
     if (opts.capability) {
       path += `?capability=${encodeURIComponent(opts.capability)}`;
     }
-    const resp = await this.transport.getPublicJSON(path, init);
+    const resp = await this.transport.getPublicJSON(path, { ...init, withHeldToken: true });
     return resp.data;
   }
   /**
@@ -1045,10 +1057,31 @@ var ImageService = class {
    * the path layout matches the rest of the async API (`/v1/async/...`
    * everywhere). The caller's `signal` aborts both the submit and the
    * poll wait; `pollIntervalMs` defaults to 2s.
+   *
+   * `onProgress` is called whenever a poll's `progress`, `eta_s` or
+   * `stage` differs from the last call (the final call has progress 100).
+   * It is never called when the gateway sends no `progress` (gateways
+   * older than 2026-12-01). An error thrown inside it is ignored, so a UI
+   * bug can't lose a result that is already being paid for.
    */
   async generateAsync(model, params, init) {
     const interval = init?.pollIntervalMs ?? 2e3;
     const signal = init?.signal;
+    const onProgress = init?.onProgress;
+    let last = "";
+    const report = (j) => {
+      if (!onProgress || typeof j.progress !== "number") return;
+      const p = { progress: j.progress };
+      if (typeof j.eta_s === "number") p.eta_s = j.eta_s;
+      if (typeof j.stage === "string" && j.stage) p.stage = j.stage;
+      const key = JSON.stringify(p);
+      if (key === last) return;
+      last = key;
+      try {
+        onProgress(p);
+      } catch {
+      }
+    };
     return wrapEvents(
       this.events,
       { model, capability: "image_generation" },
@@ -1059,9 +1092,11 @@ var ImageService = class {
           { signal }
         );
         let current = job;
+        report(current);
         while (current.status !== "succeeded" && current.status !== "failed") {
           await sleep(interval, signal);
           current = await this.getAsyncStatus(current.id, { signal });
+          report(current);
         }
         if (current.status === "failed") {
           throw new Error(current.error ?? "image generation failed");
@@ -3679,6 +3714,8 @@ var BrowserAuth = class {
     __publicField(this, "identityListeners", []);
     __publicField(this, "parentHandshake", null);
     __publicField(this, "signingIn", false);
+    /** The token held now, if fresh — never signs in. */
+    __publicField(this, "peekToken", () => this.tokenIsFresh() ? this.token : null);
     /** Public token-fetcher; pass to RunApps as `apiKeyResolver`. */
     __publicField(this, "getToken", async () => {
       if (this.tokenIsFresh()) return this.token;
@@ -7902,6 +7939,7 @@ var RunApps = class {
     let apiKeyResolver = options.apiKeyResolver;
     let baseURL = options.baseURL;
     let onUnauthorized;
+    let peekToken;
     if (provider === "runapps" || provider === "runjobs") {
       baseURL = baseURL ?? "https://www.runapps.ai";
       const showBadge = options.showIdentityBadge !== void 0 ? options.showIdentityBadge : options.hideIdentityBadge !== void 0 ? !options.hideIdentityBadge : true;
@@ -7920,6 +7958,7 @@ var RunApps = class {
       this.auth = auth;
       apiKeyResolver = auth.getToken;
       onUnauthorized = () => auth.invalidate();
+      peekToken = auth.peekToken;
     }
     if (!options.apiKey && !apiKeyResolver) {
       throw new Error(
@@ -7931,6 +7970,7 @@ var RunApps = class {
       ...options.apiKey !== void 0 && { apiKey: options.apiKey },
       ...apiKeyResolver !== void 0 && { apiKeyResolver },
       ...onUnauthorized !== void 0 && { onUnauthorized },
+      ...peekToken !== void 0 && { peekToken },
       ...options.fetch ? { fetchImpl: options.fetch } : {}
     });
     this.tools = new ToolsService(transport, this.events);

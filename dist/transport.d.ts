@@ -30,6 +30,12 @@ export interface TransportOptions {
      * the standard signIn() redirect-grant flow.
      */
     onUnauthorized?: () => void | Promise<void>;
+    /**
+     * The token the client already holds, without fetching one: for public
+     * routes that show more to a known caller (the model list). Must never
+     * start a sign-in. Absent: the static `apiKey`, else none.
+     */
+    peekToken?: () => string | null | undefined;
     /** Optional fetch override (e.g. node-fetch with custom agent). */
     fetchImpl?: typeof fetch;
 }
@@ -38,6 +44,7 @@ export declare class Transport {
     private readonly apiKey;
     private readonly apiKeyResolver;
     private readonly onUnauthorized;
+    private readonly peekToken;
     private readonly fetchImpl;
     constructor(opts: TransportOptions);
     /** Absolute URLs pass through; paths are joined to the base. The files
@@ -87,6 +94,7 @@ export declare class Transport {
      *  the sign-in page just to read the model catalogue. */
     getPublicJSON<T>(path: string, init?: {
         signal?: AbortSignal;
+        withHeldToken?: boolean;
     }): Promise<T>;
     /** GET path; return raw bytes + content-type (for video/audio downloads)
      *  and the ETag of those bytes, when the server sends one. */

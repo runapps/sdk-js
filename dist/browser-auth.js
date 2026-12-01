@@ -189,6 +189,8 @@ export class BrowserAuth {
             this.renderBadge();
         }
     }
+    /** The token held now, if fresh — never signs in. */
+    peekToken = () => (this.tokenIsFresh() ? this.token : null);
     /** Public token-fetcher; pass to RunApps as `apiKeyResolver`. */
     getToken = async () => {
         if (this.tokenIsFresh())

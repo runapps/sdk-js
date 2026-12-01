@@ -127,6 +127,27 @@ export interface AsyncImageJob {
      *  current_time. Pair to compute server-truth elapsed. */
     created_at?: number;
     current_time?: number;
+    /**
+     * Whole percent, 0-100, on the same scale as `VideoStatus.progress`:
+     * 100 exactly when `status` is `succeeded`, never lower than the
+     * previous poll. 0 means "unknown" (most models report no percentage),
+     * so show a spinner rather than a bar stuck at 0%. Absent on gateways
+     * older than 2026-12-01.
+     */
+    progress?: number;
+    /** Seconds the model expects to still need, while queued / running —
+     *  only when the model reports one. */
+    eta_s?: number;
+    /** What the model is doing right now, e.g. "queued, position 2" or
+     *  "denoising, step 16 of 40" — only when the model reports it. */
+    stage?: string;
+}
+/** What `generateAsync()`'s `onProgress` receives. */
+export interface AsyncImageProgress {
+    /** Whole percent 0-100; 0 = unknown. See `AsyncImageJob.progress`. */
+    progress: number;
+    eta_s?: number;
+    stage?: string;
 }
 /** Minimal interface for an image / mask file passed to `edit()`. */
 export interface ImageFileInput {
@@ -173,10 +194,17 @@ export declare class ImageService {
      * the path layout matches the rest of the async API (`/v1/async/...`
      * everywhere). The caller's `signal` aborts both the submit and the
      * poll wait; `pollIntervalMs` defaults to 2s.
+     *
+     * `onProgress` is called whenever a poll's `progress`, `eta_s` or
+     * `stage` differs from the last call (the final call has progress 100).
+     * It is never called when the gateway sends no `progress` (gateways
+     * older than 2026-12-01). An error thrown inside it is ignored, so a UI
+     * bug can't lose a result that is already being paid for.
      */
     generateAsync(model: string, params: ImageGenerateParams, init?: {
         signal?: AbortSignal;
         pollIntervalMs?: number;
+        onProgress?: (p: AsyncImageProgress) => void;
     }): Promise<ImageResponse>;
     /**
      * Submit-only variant of `generate()`. Returns the gateway's job

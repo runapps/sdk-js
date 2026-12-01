@@ -31,16 +31,45 @@ export class ImageService {
      * the path layout matches the rest of the async API (`/v1/async/...`
      * everywhere). The caller's `signal` aborts both the submit and the
      * poll wait; `pollIntervalMs` defaults to 2s.
+     *
+     * `onProgress` is called whenever a poll's `progress`, `eta_s` or
+     * `stage` differs from the last call (the final call has progress 100).
+     * It is never called when the gateway sends no `progress` (gateways
+     * older than 2026-12-01). An error thrown inside it is ignored, so a UI
+     * bug can't lose a result that is already being paid for.
      */
     async generateAsync(model, params, init) {
         const interval = init?.pollIntervalMs ?? 2000;
         const signal = init?.signal;
+        const onProgress = init?.onProgress;
+        let last = "";
+        const report = (j) => {
+            if (!onProgress || typeof j.progress !== "number")
+                return;
+            const p = { progress: j.progress };
+            if (typeof j.eta_s === "number")
+                p.eta_s = j.eta_s;
+            if (typeof j.stage === "string" && j.stage)
+                p.stage = j.stage;
+            const key = JSON.stringify(p);
+            if (key === last)
+                return;
+            last = key;
+            try {
+                onProgress(p);
+            }
+            catch {
+                /* see the doc comment: never fail the job over the callback */
+            }
+        };
         return wrapEvents(this.events, { model, capability: "image_generation" }, async () => {
             const job = await this.transport.postJSON("/v1/async/images/generations", { model, ...params }, { signal });
             let current = job;
+            report(current);
             while (current.status !== "succeeded" && current.status !== "failed") {
                 await sleep(interval, signal);
                 current = await this.getAsyncStatus(current.id, { signal });
+                report(current);
             }
             if (current.status === "failed") {
                 throw new Error(current.error ?? "image generation failed");

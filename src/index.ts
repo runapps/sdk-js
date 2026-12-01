@@ -140,6 +140,7 @@ export type {
   ImageEditParams,
   ImageFileInput,
   AsyncImageJob,
+  AsyncImageProgress,
 } from "./image.js";
 
 // Audio

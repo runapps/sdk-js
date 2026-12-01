@@ -133,6 +133,28 @@ export interface AsyncImageJob {
    *  current_time. Pair to compute server-truth elapsed. */
   created_at?: number;
   current_time?: number;
+  /**
+   * Whole percent, 0-100, on the same scale as `VideoStatus.progress`:
+   * 100 exactly when `status` is `succeeded`, never lower than the
+   * previous poll. 0 means "unknown" (most models report no percentage),
+   * so show a spinner rather than a bar stuck at 0%. Absent on gateways
+   * older than 2026-12-01.
+   */
+  progress?: number;
+  /** Seconds the model expects to still need, while queued / running —
+   *  only when the model reports one. */
+  eta_s?: number;
+  /** What the model is doing right now, e.g. "queued, position 2" or
+   *  "denoising, step 16 of 40" — only when the model reports it. */
+  stage?: string;
+}
+
+/** What `generateAsync()`'s `onProgress` receives. */
+export interface AsyncImageProgress {
+  /** Whole percent 0-100; 0 = unknown. See `AsyncImageJob.progress`. */
+  progress: number;
+  eta_s?: number;
+  stage?: string;
 }
 
 /** Minimal interface for an image / mask file passed to `edit()`. */
@@ -211,14 +233,40 @@ export class ImageService {
    * the path layout matches the rest of the async API (`/v1/async/...`
    * everywhere). The caller's `signal` aborts both the submit and the
    * poll wait; `pollIntervalMs` defaults to 2s.
+   *
+   * `onProgress` is called whenever a poll's `progress`, `eta_s` or
+   * `stage` differs from the last call (the final call has progress 100).
+   * It is never called when the gateway sends no `progress` (gateways
+   * older than 2026-12-01). An error thrown inside it is ignored, so a UI
+   * bug can't lose a result that is already being paid for.
    */
   async generateAsync(
     model: string,
     params: ImageGenerateParams,
-    init?: { signal?: AbortSignal; pollIntervalMs?: number },
+    init?: {
+      signal?: AbortSignal;
+      pollIntervalMs?: number;
+      onProgress?: (p: AsyncImageProgress) => void;
+    },
   ): Promise<ImageResponse> {
     const interval = init?.pollIntervalMs ?? 2000;
     const signal = init?.signal;
+    const onProgress = init?.onProgress;
+    let last = "";
+    const report = (j: AsyncImageJob) => {
+      if (!onProgress || typeof j.progress !== "number") return;
+      const p: AsyncImageProgress = { progress: j.progress };
+      if (typeof j.eta_s === "number") p.eta_s = j.eta_s;
+      if (typeof j.stage === "string" && j.stage) p.stage = j.stage;
+      const key = JSON.stringify(p);
+      if (key === last) return;
+      last = key;
+      try {
+        onProgress(p);
+      } catch {
+        /* see the doc comment: never fail the job over the callback */
+      }
+    };
     return wrapEvents(
       this.events,
       { model, capability: "image_generation" },
@@ -229,9 +277,11 @@ export class ImageService {
           { signal },
         );
         let current = job;
+        report(current);
         while (current.status !== "succeeded" && current.status !== "failed") {
           await sleep(interval, signal);
           current = await this.getAsyncStatus(current.id, { signal });
+          report(current);
         }
         if (current.status === "failed") {
           throw new Error(current.error ?? "image generation failed");
