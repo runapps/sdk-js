@@ -141,6 +141,33 @@ export class Transport {
         }
         return (await resp.json());
     }
+    /**
+     * A request with the caller's token whose answer comes back as it is,
+     * whatever its status: for callers that read the body of an error too
+     * (server functions answer a failed call with its details). A 401 is
+     * retried once after `onUnauthorized`, like every authorised request.
+     */
+    async fetchAuthed(path, init = {}) {
+        return this.fetchWithAuthRetry(path, async () => ({
+            method: init.method ?? "GET",
+            headers: { ...(init.headers ?? {}), ...(await this.authHeaders()) },
+            ...(init.body != null ? { body: init.body } : {}),
+            ...(init.signal ? { signal: init.signal } : {}),
+        }));
+    }
+    /** The token the client already holds, or null: never starts a sign-in. */
+    heldToken() {
+        try {
+            return (this.peekToken ? this.peekToken() : this.apiKey) ?? null;
+        }
+        catch {
+            return null;
+        }
+    }
+    /** The API error a failed response describes. */
+    errorOf(resp) {
+        return this.parseError(resp);
+    }
     /** GET path; return raw bytes + content-type (for video/audio downloads)
      *  and the ETag of those bytes, when the server sends one. */
     async getRaw(path, init) {

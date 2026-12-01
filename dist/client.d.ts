@@ -10,6 +10,7 @@ import { AssetsService } from "./assets.js";
 import { AppsService } from "./apps.js";
 import { BrowserAuth, type BrowserUser } from "./browser-auth.js";
 import { SharedService } from "./shared.js";
+import { ServerService } from "./server.js";
 import { ToolsService, WebService } from "./tools.js";
 import { type SyncOptions, type SyncState } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
@@ -157,6 +158,9 @@ export declare class RunApps {
     /** This app's public folder, and other apps': files the creator publishes
      *  outside the bundle, readable with no token. */
     readonly shared: SharedService;
+    /** Server functions: the app's code under `.private/server/`, run by the
+     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`. */
+    readonly server: ServerService;
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     readonly tools: ToolsService;
     /** Search and read the web from code. */

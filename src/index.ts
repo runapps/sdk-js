@@ -68,6 +68,13 @@ export {
 } from "./sync/index.js";
 export type { SyncStateEvent, DbChangeEvent } from "./events.js";
 export { SharedService, type SharedFile, type SharedListOptions, type SharedListResult } from "./shared.js";
+export {
+  ServerService,
+  ServerFunctionError,
+  type ServerCallOptions,
+  type ServerRunningCall,
+  type ServerLogLine,
+} from "./server.js";
 export { APIError } from "./errors.js";
 export type { Usage } from "./types.js";
 

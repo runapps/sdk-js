@@ -1,3 +1,4 @@
+import { APIError } from "./errors.js";
 /**
  * Internal — shared HTTP transport used by every service. Not part of the
  * public API; do not import from outside `src/`.
@@ -96,6 +97,22 @@ export declare class Transport {
         signal?: AbortSignal;
         withHeldToken?: boolean;
     }): Promise<T>;
+    /**
+     * A request with the caller's token whose answer comes back as it is,
+     * whatever its status: for callers that read the body of an error too
+     * (server functions answer a failed call with its details). A 401 is
+     * retried once after `onUnauthorized`, like every authorised request.
+     */
+    fetchAuthed(path: string, init?: {
+        method?: string;
+        headers?: Record<string, string>;
+        body?: BodyInit | null;
+        signal?: AbortSignal;
+    }): Promise<Response>;
+    /** The token the client already holds, or null: never starts a sign-in. */
+    heldToken(): string | null;
+    /** The API error a failed response describes. */
+    errorOf(resp: Response): Promise<APIError>;
     /** GET path; return raw bytes + content-type (for video/audio downloads)
      *  and the ETag of those bytes, when the server sends one. */
     getRaw(path: string, init?: {

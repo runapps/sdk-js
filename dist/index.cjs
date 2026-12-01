@@ -33,6 +33,8 @@ __export(src_exports, {
   RunApps: () => RunApps,
   RunJobs: () => RunApps,
   SDKEvents: () => SDKEvents,
+  ServerFunctionError: () => ServerFunctionError,
+  ServerService: () => ServerService,
   ServerTools: () => ServerTools,
   SharedService: () => SharedService,
   SyncEngine: () => SyncEngine,
@@ -232,6 +234,32 @@ var Transport = class {
       throw await this.parseError(resp);
     }
     return await resp.json();
+  }
+  /**
+   * A request with the caller's token whose answer comes back as it is,
+   * whatever its status: for callers that read the body of an error too
+   * (server functions answer a failed call with its details). A 401 is
+   * retried once after `onUnauthorized`, like every authorised request.
+   */
+  async fetchAuthed(path, init = {}) {
+    return this.fetchWithAuthRetry(path, async () => ({
+      method: init.method ?? "GET",
+      headers: { ...init.headers ?? {}, ...await this.authHeaders() },
+      ...init.body != null ? { body: init.body } : {},
+      ...init.signal ? { signal: init.signal } : {}
+    }));
+  }
+  /** The token the client already holds, or null: never starts a sign-in. */
+  heldToken() {
+    try {
+      return (this.peekToken ? this.peekToken() : this.apiKey) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  /** The API error a failed response describes. */
+  errorOf(resp) {
+    return this.parseError(resp);
   }
   /** GET path; return raw bytes + content-type (for video/audio downloads)
    *  and the ETag of those bytes, when the server sends one. */
@@ -5138,6 +5166,159 @@ var SharedService = class _SharedService {
   }
 };
 
+// src/server.ts
+var ServerFunctionError = class extends Error {
+  constructor(code, message, extra = {}) {
+    super(message);
+    /** "error" (the function threw), "timeout", "cancelled", "call_lost",
+     *  "limit_…" (which limit), "load", "not_json", "stalled", "nondeterminism". */
+    __publicField(this, "code");
+    /** The call's id. */
+    __publicField(this, "call");
+    /** The function's console output; only the app's creator receives it. */
+    __publicField(this, "logs");
+    /** The error's name inside the function, e.g. "TypeError". */
+    __publicField(this, "errorName");
+    /** The function's stack; only the app's creator receives it. */
+    __publicField(this, "remoteStack");
+    this.name = "ServerFunctionError";
+    this.code = code;
+    if (extra.call !== void 0) this.call = extra.call;
+    if (extra.logs !== void 0) this.logs = extra.logs;
+    if (extra.name !== void 0) this.errorName = extra.name;
+    if (extra.stack !== void 0) this.remoteStack = extra.stack;
+  }
+};
+var WAIT_SECONDS = 50;
+var ServerService = class {
+  constructor(transport, project) {
+    __publicField(this, "transport", transport);
+    __publicField(this, "project", project);
+  }
+  base() {
+    return this.project ? `/v1/p/${encodeURIComponent(this.project)}/fn` : "/v1/fn";
+  }
+  /**
+   * Call a function the bundle lists under `server.functions`, wait for it
+   * to end and return what it returned (any JSON value). Throws
+   * `ServerFunctionError` when the call fails, `APIError` when it could
+   * not be started (not signed in, no such function, the platform busy).
+   */
+  async call(name, data, opts = {}) {
+    const start = () => this.transport.fetchAuthed(`${this.base()}/run/${name.split("/").map(encodeURIComponent).join("/")}?wait=${WAIT_SECONDS}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: data === void 0 ? null : data, ...opts.key ? { key: opts.key } : {} }),
+      ...opts.signal ? { signal: opts.signal } : {}
+    });
+    let env = await this.envelope(opts.key ? await retrying(start, opts.signal) : await start());
+    let seen = 0;
+    for (; ; ) {
+      if (env.progress_n > seen && env.progress !== void 0) {
+        seen = env.progress_n;
+        try {
+          opts.onProgress?.(env.progress);
+        } catch {
+        }
+      }
+      if (env.status !== "running") break;
+      const id = env.call, n = env.progress_n;
+      env = await this.envelope(
+        await retrying(
+          () => this.transport.fetchAuthed(`${this.base()}/calls/${encodeURIComponent(id)}?wait=${WAIT_SECONDS}&progress_n=${n}`, opts.signal ? { signal: opts.signal } : {}),
+          opts.signal
+        ),
+        id
+      );
+    }
+    if (env.logs?.length) {
+      try {
+        opts.onLogs?.(env.logs);
+      } catch {
+      }
+    }
+    if (env.status === "done") return env.result;
+    const e = env.error ?? { code: env.status, message: "the call " + env.status };
+    throw new ServerFunctionError(e.code, e.message, {
+      call: env.call,
+      ...env.logs ? { logs: env.logs } : {},
+      ...e.name ? { name: e.name } : {},
+      ...e.stack ? { stack: e.stack } : {}
+    });
+  }
+  /** A response as a call's state, or the error it is. */
+  async envelope(resp, call) {
+    const text = await resp.clone().text();
+    let body = {};
+    try {
+      body = JSON.parse(text);
+    } catch {
+    }
+    if (typeof body.call === "string" && typeof body.status === "string" && body.code !== "call_lost") {
+      return body;
+    }
+    if (body.code === "call_lost") {
+      throw new ServerFunctionError("call_lost", typeof body.error === "string" ? body.error : "this call is gone", call ? { call } : {});
+    }
+    throw await this.transport.errorOf(resp);
+  }
+  /** This user's running calls in this app (those started by `call`). */
+  async running(init) {
+    const r = await this.transport.getJSON(`${this.base()}/calls`, init);
+    return r.calls ?? [];
+  }
+  /** End a running call. False when it had already ended. */
+  async cancel(id) {
+    const r = await this.transport.postJSON(`${this.base()}/calls/${encodeURIComponent(id)}/cancel`, {});
+    return !!r.cancelled;
+  }
+  /**
+   * The address of a path on the app's own host, where its routes are:
+   * `client.server.url("/p/42")`. Relative on the app's own page.
+   */
+  url(path) {
+    const p = path.startsWith("/") ? path : "/" + path;
+    const here = typeof location !== "undefined" ? location.origin : "";
+    if (/^https:\/\/[a-z0-9-]+\.runapps\.dev$/.test(here) || /^http:\/\/[a-z0-9-]+\.localhost(:\d+)?$/.test(here)) return here + p;
+    if (!this.project) throw new Error("runapps: off the app's own address, server.fetch needs the client's `project` option");
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(this.transport.baseURL);
+    return (local ? `http://${this.project}.localhost:8080` : `https://${this.project}.runapps.dev`) + p;
+  }
+  /**
+   * Request one of the app's routes. The user's token goes along when the
+   * client already holds one, so a route with `auth: "optional"` knows the
+   * user and a public one works signed out; `auth: true` signs the user in
+   * first (for a route declared `auth: "required"`).
+   */
+  async fetch(path, init = {}) {
+    const { auth, headers, ...rest } = init;
+    const h = new Headers(headers);
+    const token = auth ? await this.transport.bearerToken() : this.transport.heldToken();
+    if (token && !h.has("Authorization")) h.set("Authorization", `Bearer ${token}`);
+    return fetch(this.url(path), { ...rest, headers: h });
+  }
+};
+async function retrying(run, signal) {
+  const delays = [1e3, 2e3, 4e3, 8e3, 15e3, 15e3, 15e3];
+  for (let i = 0; ; i++) {
+    try {
+      const r = await run();
+      if (r.status !== 502 && r.status !== 503 && r.status !== 504 || i >= delays.length) return r;
+      const t = await r.clone().text();
+      if (/"code"\s*:/.test(t)) return r;
+    } catch (e) {
+      if (signal?.aborted || e instanceof Error && e.name === "AbortError" || e instanceof APIError || i >= delays.length) throw e;
+    }
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, delays[i]);
+      signal?.addEventListener("abort", () => {
+        clearTimeout(t);
+        reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+      }, { once: true });
+    });
+  }
+}
+
 // src/tools.ts
 var MEMORY_TTL_MS = 10 * 6e4;
 var STORED_TTL_MS = 60 * 6e4;
@@ -7989,6 +8170,9 @@ var RunApps = class {
     /** This app's public folder, and other apps': files the creator publishes
      *  outside the bundle, readable with no token. */
     __publicField(this, "shared");
+    /** Server functions: the app's code under `.private/server/`, run by the
+     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`. */
+    __publicField(this, "server");
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     __publicField(this, "tools");
     /** Search and read the web from code. */
@@ -8081,6 +8265,7 @@ var RunApps = class {
       () => !!options.apiKey || !!options.apiKeyResolver || !!this.auth?.user
     );
     this.shared = new SharedService(transport, this.files, options.project);
+    this.server = new ServerService(transport, options.project);
     this.transport = transport;
     const wantSync = options.sync ?? this.auth !== null;
     if (wantSync && typeof indexedDB !== "undefined" && this.auth) {
