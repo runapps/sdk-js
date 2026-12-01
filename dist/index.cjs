@@ -90,6 +90,11 @@ var APIError = class extends Error {
     /** Seconds to wait before retrying, from a 429's `retry_after` or
      *  `Retry-After`. */
     __publicField(this, "retryAfter");
+    /** Set when polling an async job gave up on this error: the job may
+     *  still be running (and billed) on the gateway, so resume polling it
+     *  by this id (`getAsyncStatus`, `video.wait`). Network errors thrown
+     *  by a poll carry it too. */
+    __publicField(this, "jobId");
     this.name = "APIError";
     this.statusCode = statusCode;
     this.type = type;
@@ -1014,6 +1019,68 @@ var ModelsService = class {
   }
 };
 
+// src/poll.ts
+var DEFAULT_POLL_RETRY = {
+  delaysMs: [2e3, 4e3, 8e3, 15e3],
+  maxFailures: 5,
+  maxFailingMs: 6e4,
+  maxRetryAfterMs: 3e4
+};
+function isTransient(e) {
+  if (e instanceof APIError) return e.statusCode >= 500 || e.statusCode === 429;
+  if (e instanceof Error && e.name === "AbortError") return false;
+  return e instanceof TypeError;
+}
+async function pollWithRetry(jobId, poll, signal, opts = DEFAULT_POLL_RETRY) {
+  let failures = 0;
+  let failingSince = 0;
+  for (; ; ) {
+    if (signal?.aborted) throw abortError(signal);
+    try {
+      return await poll();
+    } catch (e) {
+      if (signal?.aborted || e instanceof Error && e.name === "AbortError") throw e;
+      failures++;
+      if (failures === 1) failingSince = Date.now();
+      if (!isTransient(e) || failures >= opts.maxFailures || Date.now() - failingSince >= opts.maxFailingMs) {
+        throw withJobId(e, jobId);
+      }
+      const ra = e instanceof APIError && e.statusCode === 429 ? e.retryAfter : void 0;
+      const wait = ra !== void 0 ? Math.min(Math.max(ra, 0) * 1e3, opts.maxRetryAfterMs) : opts.delaysMs[Math.min(failures - 1, opts.delaysMs.length - 1)] ?? 15e3;
+      await sleep(wait, signal);
+    }
+  }
+}
+function withJobId(e, jobId) {
+  if (e && typeof e === "object") {
+    try {
+      e.jobId = jobId;
+    } catch {
+    }
+  }
+  return e;
+}
+function abortError(signal) {
+  return signal.reason ?? new DOMException("aborted", "AbortError");
+}
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError(signal));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortError(signal));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 // src/image.ts
 var ImageService = class {
   constructor(transport, events) {
@@ -1063,6 +1130,12 @@ var ImageService = class {
    * It is never called when the gateway sends no `progress` (gateways
    * older than 2026-12-01). An error thrown inside it is ignored, so a UI
    * bug can't lose a result that is already being paid for.
+   *
+   * A poll that fails on the network, with a 5xx or with a 429 is retried
+   * (2, 4, 8, 15 s, or the 429's retry-after) up to 5 times in a row or
+   * 60 s; the submit is never retried. If polling gives up, the error
+   * carries `jobId`: the job is still running, so resume it with
+   * `getAsyncStatus(jobId)`.
    */
   async generateAsync(model, params, init) {
     const interval = init?.pollIntervalMs ?? 2e3;
@@ -1094,8 +1167,9 @@ var ImageService = class {
         let current = job;
         report(current);
         while (current.status !== "succeeded" && current.status !== "failed") {
-          await sleep(interval, signal);
-          current = await this.getAsyncStatus(current.id, { signal });
+          await sleep2(interval, signal);
+          const id = current.id;
+          current = await pollWithRetry(id, () => this.getAsyncStatus(id, { signal }), signal);
           report(current);
         }
         if (current.status === "failed") {
@@ -1167,7 +1241,7 @@ var ImageService = class {
     );
   }
 };
-function sleep(ms, signal) {
+function sleep2(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason ?? new Error("aborted"));
@@ -1417,7 +1491,7 @@ var AudioService = class {
 async function waitSpeechJob(transport, jobId, init) {
   const path = `/v1/async/audio/speech/${encodeURIComponent(jobId)}`;
   const interval = init?.pollIntervalMs ?? 3e3;
-  await sleep2(2e3, init?.signal);
+  await sleep3(2e3, init?.signal);
   const startedAt = Date.now();
   const internalDeadline = startedAt + 10 * 60 * 1e3;
   for (; ; ) {
@@ -1427,7 +1501,11 @@ async function waitSpeechJob(transport, jobId, init) {
     if (!init?.signal && Date.now() > internalDeadline) {
       throw new Error("runapps: speech job timed out (10 min internal cap)");
     }
-    const status = await transport.getJSON(path, init);
+    const status = await pollWithRetry(
+      jobId,
+      () => transport.getJSON(path, init),
+      init?.signal
+    );
     if (status.status === "succeeded") {
       if (!status.audio_url) {
         throw new Error("runapps: speech job succeeded but no audio_url returned");
@@ -1442,13 +1520,13 @@ async function waitSpeechJob(transport, jobId, init) {
     if (status.status === "failed") {
       throw new Error(status.error || "runapps: speech job failed");
     }
-    await sleep2(interval, init?.signal);
+    await sleep3(interval, init?.signal);
   }
 }
 async function waitTranscribeJob(transport, jobId, init) {
   const path = `/v1/async/audio/transcriptions/${encodeURIComponent(jobId)}`;
   const interval = init?.pollIntervalMs ?? 3e3;
-  await sleep2(2e3, init?.signal);
+  await sleep3(2e3, init?.signal);
   const internalDeadline = Date.now() + 10 * 60 * 1e3;
   for (; ; ) {
     if (init?.signal?.aborted) {
@@ -1457,7 +1535,11 @@ async function waitTranscribeJob(transport, jobId, init) {
     if (!init?.signal && Date.now() > internalDeadline) {
       throw new Error("runapps: transcribe job timed out (10 min internal cap)");
     }
-    const status = await transport.getJSON(path, init);
+    const status = await pollWithRetry(
+      jobId,
+      () => transport.getJSON(path, init),
+      init?.signal
+    );
     switch (status.status) {
       case "succeeded":
         return assembleTranscribeResponse(status);
@@ -1465,7 +1547,7 @@ async function waitTranscribeJob(transport, jobId, init) {
         throw new Error(status.error || "runapps: transcribe job failed");
       case "queued":
       case "running":
-        await sleep2(interval, init?.signal);
+        await sleep3(interval, init?.signal);
         break;
       default:
         throw new Error(`runapps: unknown transcribe job status ${JSON.stringify(status.status)}`);
@@ -1487,7 +1569,7 @@ function assembleTranscribeResponse(payload) {
   }
   return out;
 }
-function sleep2(ms, signal) {
+function sleep3(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException("aborted", "AbortError"));
@@ -1985,16 +2067,23 @@ var VideoService = class {
   }
   /**
    * Poll `getStatus()` until the task reaches a terminal state
-   * (`succeeded` / `failed`). Default poll interval is 5s.
+   * (`succeeded` / `failed`). Default poll interval is 5s. A poll that
+   * fails on the network, with a 5xx or with a 429 is retried (up to 5
+   * times in a row or 60 s); if it gives up, the error carries `jobId`
+   * and the task is still running, so call `wait()` again later.
    */
   async wait(taskID, opts = {}) {
     const interval = opts.pollIntervalMs ?? 5e3;
     while (true) {
-      const status = await this.getStatus(taskID, { signal: opts.signal });
+      const status = await pollWithRetry(
+        taskID,
+        () => this.getStatus(taskID, { signal: opts.signal }),
+        opts.signal
+      );
       if (status.status === "succeeded" || status.status === "failed") {
         return status;
       }
-      await sleep3(interval, opts.signal);
+      await sleep4(interval, opts.signal);
     }
   }
   /** Download the raw video bytes for a completed task. */
@@ -2005,7 +2094,7 @@ var VideoService = class {
     );
   }
 };
-function sleep3(ms, signal) {
+function sleep4(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(signal.reason ?? new Error("aborted"));

@@ -167,7 +167,10 @@ export declare class VideoService {
     }): Promise<VideoStatus>;
     /**
      * Poll `getStatus()` until the task reaches a terminal state
-     * (`succeeded` / `failed`). Default poll interval is 5s.
+     * (`succeeded` / `failed`). Default poll interval is 5s. A poll that
+     * fails on the network, with a 5xx or with a 429 is retried (up to 5
+     * times in a row or 60 s); if it gives up, the error carries `jobId`
+     * and the task is still running, so call `wait()` again later.
      */
     wait(taskID: string, opts?: WaitOptions): Promise<VideoStatus>;
     /** Download the raw video bytes for a completed task. */

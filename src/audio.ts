@@ -1,4 +1,5 @@
 import type { Transport } from "./transport.js";
+import { pollWithRetry } from "./poll.js";
 import type { Quote } from "./quote.js";
 import type { PromptInput } from "./chat.js";
 import type { Usage } from "./types.js";
@@ -298,13 +299,18 @@ async function waitSpeechJob(
     if (!init?.signal && Date.now() > internalDeadline) {
       throw new Error("runapps: speech job timed out (10 min internal cap)");
     }
-    const status = await transport.getJSON<{
-      id: string;
-      status: string;
-      audio_url?: string;
-      usage?: Usage;
-      error?: string;
-    }>(path, init);
+    const status = await pollWithRetry(
+      jobId,
+      () =>
+        transport.getJSON<{
+          id: string;
+          status: string;
+          audio_url?: string;
+          usage?: Usage;
+          error?: string;
+        }>(path, init),
+      init?.signal,
+    );
     if (status.status === "succeeded") {
       if (!status.audio_url) {
         throw new Error("runapps: speech job succeeded but no audio_url returned");
@@ -345,7 +351,11 @@ async function waitTranscribeJob(
     if (!init?.signal && Date.now() > internalDeadline) {
       throw new Error("runapps: transcribe job timed out (10 min internal cap)");
     }
-    const status = await transport.getJSON<Record<string, unknown>>(path, init);
+    const status = await pollWithRetry(
+      jobId,
+      () => transport.getJSON<Record<string, unknown>>(path, init),
+      init?.signal,
+    );
     switch (status.status) {
       case "succeeded":
         return assembleTranscribeResponse(status);

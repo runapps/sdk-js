@@ -1,3 +1,4 @@
+import { pollWithRetry } from "./poll.js";
 import { wrapEvents } from "./event-wrap.js";
 /* ------------------------------------------------------------------ */
 export class ImageService {
@@ -37,6 +38,12 @@ export class ImageService {
      * It is never called when the gateway sends no `progress` (gateways
      * older than 2026-12-01). An error thrown inside it is ignored, so a UI
      * bug can't lose a result that is already being paid for.
+     *
+     * A poll that fails on the network, with a 5xx or with a 429 is retried
+     * (2, 4, 8, 15 s, or the 429's retry-after) up to 5 times in a row or
+     * 60 s; the submit is never retried. If polling gives up, the error
+     * carries `jobId`: the job is still running, so resume it with
+     * `getAsyncStatus(jobId)`.
      */
     async generateAsync(model, params, init) {
         const interval = init?.pollIntervalMs ?? 2000;
@@ -68,7 +75,8 @@ export class ImageService {
             report(current);
             while (current.status !== "succeeded" && current.status !== "failed") {
                 await sleep(interval, signal);
-                current = await this.getAsyncStatus(current.id, { signal });
+                const id = current.id;
+                current = await pollWithRetry(id, () => this.getAsyncStatus(id, { signal }), signal);
                 report(current);
             }
             if (current.status === "failed") {

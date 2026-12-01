@@ -200,6 +200,12 @@ export declare class ImageService {
      * It is never called when the gateway sends no `progress` (gateways
      * older than 2026-12-01). An error thrown inside it is ignored, so a UI
      * bug can't lose a result that is already being paid for.
+     *
+     * A poll that fails on the network, with a 5xx or with a 429 is retried
+     * (2, 4, 8, 15 s, or the 429's retry-after) up to 5 times in a row or
+     * 60 s; the submit is never retried. If polling gives up, the error
+     * carries `jobId`: the job is still running, so resume it with
+     * `getAsyncStatus(jobId)`.
      */
     generateAsync(model: string, params: ImageGenerateParams, init?: {
         signal?: AbortSignal;

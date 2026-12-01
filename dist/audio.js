@@ -1,3 +1,4 @@
+import { pollWithRetry } from "./poll.js";
 import { wrapEvents } from "./event-wrap.js";
 import { decodeMediaUrl } from "./media.js";
 /* ------------------------------------------------------------------ */
@@ -115,7 +116,7 @@ async function waitSpeechJob(transport, jobId, init) {
         if (!init?.signal && Date.now() > internalDeadline) {
             throw new Error("runapps: speech job timed out (10 min internal cap)");
         }
-        const status = await transport.getJSON(path, init);
+        const status = await pollWithRetry(jobId, () => transport.getJSON(path, init), init?.signal);
         if (status.status === "succeeded") {
             if (!status.audio_url) {
                 throw new Error("runapps: speech job succeeded but no audio_url returned");
@@ -151,7 +152,7 @@ async function waitTranscribeJob(transport, jobId, init) {
         if (!init?.signal && Date.now() > internalDeadline) {
             throw new Error("runapps: transcribe job timed out (10 min internal cap)");
         }
-        const status = await transport.getJSON(path, init);
+        const status = await pollWithRetry(jobId, () => transport.getJSON(path, init), init?.signal);
         switch (status.status) {
             case "succeeded":
                 return assembleTranscribeResponse(status);

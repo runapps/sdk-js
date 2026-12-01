@@ -25,6 +25,11 @@ export class APIError extends Error {
     /** Seconds to wait before retrying, from a 429's `retry_after` or
      *  `Retry-After`. */
     retryAfter;
+    /** Set when polling an async job gave up on this error: the job may
+     *  still be running (and billed) on the gateway, so resume polling it
+     *  by this id (`getAsyncStatus`, `video.wait`). Network errors thrown
+     *  by a poll carry it too. */
+    jobId;
     constructor(statusCode, type, message, code, retryAfter) {
         super(`runapps: ${statusCode} ${type}: ${message}`);
         this.name = "APIError";

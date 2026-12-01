@@ -1,4 +1,5 @@
 import type { Transport } from "./transport.js";
+import { pollWithRetry } from "./poll.js";
 import type { Quote } from "./quote.js";
 import type { PromptInput } from "./chat.js";
 import type { Usage } from "./types.js";
@@ -229,12 +230,19 @@ export class VideoService {
 
   /**
    * Poll `getStatus()` until the task reaches a terminal state
-   * (`succeeded` / `failed`). Default poll interval is 5s.
+   * (`succeeded` / `failed`). Default poll interval is 5s. A poll that
+   * fails on the network, with a 5xx or with a 429 is retried (up to 5
+   * times in a row or 60 s); if it gives up, the error carries `jobId`
+   * and the task is still running, so call `wait()` again later.
    */
   async wait(taskID: string, opts: WaitOptions = {}): Promise<VideoStatus> {
     const interval = opts.pollIntervalMs ?? 5000;
     while (true) {
-      const status = await this.getStatus(taskID, { signal: opts.signal });
+      const status = await pollWithRetry(
+        taskID,
+        () => this.getStatus(taskID, { signal: opts.signal }),
+        opts.signal,
+      );
       if (status.status === "succeeded" || status.status === "failed") {
         return status;
       }
