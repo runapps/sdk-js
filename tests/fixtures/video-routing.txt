@@ -1,0 +1,1074 @@
+## Seedance 2.0
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  用了参考音频，还要有参考图或参考视频。
+-          i0 v1 a0  OK  reference_video_urls=v0.mp4
+-          i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+-          i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a2  NO  用了参考音频，还要有参考图或参考视频。
+-          i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+-          i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a3  NO  用了参考音频，还要有参考图或参考视频。
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i0 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a3  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  用了参考音频，还要有参考图或参考视频。
+references i0 v1 a0  OK  reference_video_urls=v0.mp4
+references i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+references i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+references i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+references i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a2  NO  用了参考音频，还要有参考图或参考视频。
+references i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+references i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a3  NO  用了参考音频，还要有参考图或参考视频。
+## Seedance 2.5
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  OK  reference_audio_urls=a0.mp3
+-          i0 v1 a0  OK  reference_video_urls=v0.mp4
+-          i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+-          i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3
+-          i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+-          i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a3  OK  reference_audio_urls=a0.mp3,a1.mp3,a2.mp3
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i0 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a3  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  OK  reference_audio_urls=a0.mp3
+references i0 v1 a0  OK  reference_video_urls=v0.mp4
+references i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+references i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+references i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+references i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3
+references i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+references i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a3  OK  reference_audio_urls=a0.mp3,a1.mp3,a2.mp3
+## Wan 3.0
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  OK  reference_audio_urls=a0.mp3
+-          i0 v1 a0  OK  reference_video_urls=v0.mp4
+-          i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+-          i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3
+-          i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+-          i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a3  OK  reference_audio_urls=a0.mp3,a1.mp3,a2.mp3
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i0 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a3  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  OK  reference_audio_urls=a0.mp3
+references i0 v1 a0  OK  reference_video_urls=v0.mp4
+references i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+references i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+references i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+references i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3
+references i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+references i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a3  OK  reference_audio_urls=a0.mp3,a1.mp3,a2.mp3
+## Aliyun Wan R2V
+-          i0 v0 a0  NO  至少要有参考图或参考视频。
+-          i0 v0 a1  NO  至少要有参考图或参考视频。
+-          i0 v1 a0  OK  reference_video_urls=v0.mp4
+-          i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+-          i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a2  NO  至少要有参考图或参考视频。
+-          i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+-          i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a3  NO  至少要有参考图或参考视频。
+keyframes  i0 v0 a0  NO  至少要有参考图或参考视频。
+keyframes  i0 v0 a1  NO  至少要有参考图或参考视频。
+keyframes  i0 v1 a0  OK  reference_video_urls=v0.mp4
+keyframes  i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+keyframes  i1 v0 a0  OK  reference_image_urls=i0.png
+keyframes  i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+keyframes  i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+keyframes  i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+keyframes  i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+keyframes  i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+keyframes  i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+keyframes  i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+keyframes  i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+keyframes  i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+keyframes  i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+keyframes  i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+keyframes  i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+keyframes  i0 v0 a2  NO  至少要有参考图或参考视频。
+keyframes  i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+keyframes  i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+keyframes  i0 v0 a3  NO  至少要有参考图或参考视频。
+references i0 v0 a0  NO  至少要有参考图或参考视频。
+references i0 v0 a1  NO  至少要有参考图或参考视频。
+references i0 v1 a0  OK  reference_video_urls=v0.mp4
+references i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+references i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+references i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+references i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a2  NO  至少要有参考图或参考视频。
+references i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+references i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a3  NO  至少要有参考图或参考视频。
+## MiniMax Hailuo 2.3
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  first_frame_url=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  first_frame_url=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## MiniMax Hailuo 3 (H3)
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  用了参考音频，还要有参考图或参考视频。
+-          i0 v1 a0  OK  reference_video_urls=v0.mp4
+-          i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+-          i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+-          i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a2  NO  用了参考音频，还要有参考图或参考视频。
+-          i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+-          i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+-          i0 v0 a3  NO  用了参考音频，还要有参考图或参考视频。
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i2 v1 a1  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i0 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v0 a2  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i1 v2 a0  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+keyframes  i0 v0 a3  NO  首尾帧不能同时带参考视频或音频（模型不接受混用）。请断开它们，或在参数里改用全能参考。
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  用了参考音频，还要有参考图或参考视频。
+references i0 v1 a0  OK  reference_video_urls=v0.mp4
+references i0 v1 a1  OK  reference_audio_urls=a0.mp3 reference_video_urls=v0.mp4
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png
+references i1 v1 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i1 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png reference_video_urls=v0.mp4
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png
+references i2 v1 a0  OK  reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i2 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png reference_video_urls=v0.mp4
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png
+references i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i3 v1 a1  OK  reference_audio_urls=a0.mp3 reference_image_urls=i0.png,i1.png,i2.png reference_video_urls=v0.mp4
+references i0 v2 a0  OK  reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a2  NO  用了参考音频，还要有参考图或参考视频。
+references i1 v0 a2  OK  reference_audio_urls=a0.mp3,a1.mp3 reference_image_urls=i0.png
+references i1 v2 a0  OK  reference_image_urls=i0.png reference_video_urls=v0.mp4,v1.mp4
+references i0 v0 a3  NO  用了参考音频，还要有参考图或参考视频。
+## Veo 3.1
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## Wan2.7
+-          i0 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  OK  source_video_url=v0.mp4
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  OK  reference_image_urls=i0.png source_video_url=v0.mp4
+-          i1 v1 a1  NO  该模型不接受音频上游
+-          i2 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png source_video_url=v0.mp4
+-          i2 v1 a1  NO  该模型不接受音频上游
+-          i3 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png source_video_url=v0.mp4
+-          i3 v1 a1  NO  该模型不接受音频上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a3  NO  该模型不接受音频上游
+## LTX 2.5 Fast
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  first_frame_url=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  first_frame_url=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## LTX 2.5 Pro
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  first_frame_url=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  first_frame_url=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  OK  first_frame_url=i0.png last_frame_url=i1.png
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## Wan 2.2 Animate Move
+-          i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  OK  source_image_url=i0.png source_video_url=v0.mp4
+-          i1 v1 a1  NO  该模型不接受音频上游
+-          i2 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v1 a1  NO  该模型不接受音频上游
+-          i3 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v1 a1  NO  该模型不接受音频上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a3  NO  该模型不接受音频上游
+## LTX 2.5 Fast Audio-to-Video
+-          i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i0 v0 a1  OK  source_audio_url=a0.mp3
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+keyframes  i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i0 v0 a1  OK  source_audio_url=a0.mp3
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+keyframes  i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+references i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i0 v0 a1  OK  source_audio_url=a0.mp3
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+references i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+## LTX 2.5 Pro Audio-to-Video
+-          i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i0 v0 a1  OK  source_audio_url=a0.mp3
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+keyframes  i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i0 v0 a1  OK  source_audio_url=a0.mp3
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+keyframes  i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+keyframes  i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+references i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i0 v0 a1  OK  source_audio_url=a0.mp3
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i1 v0 a1  OK  first_frame_url=i0.png source_audio_url=a0.mp3
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  NO  需要连接一段音频作为源 / 驱动
+references i2 v0 a1  OK  first_frame_url=i0.png last_frame_url=i1.png source_audio_url=a0.mp3
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v0 a1  NO  首尾帧最多两张图片：第一张是首帧，第二张是尾帧。多的请断开，或改用全能参考。
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+references i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+## Wan 2.2 Animate Mix
+-          i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  OK  source_image_url=i0.png source_video_url=v0.mp4
+-          i1 v1 a1  NO  该模型不接受音频上游
+-          i2 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v1 a1  NO  该模型不接受音频上游
+-          i3 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v1 a1  NO  该模型不接受音频上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a3  NO  该模型不接受音频上游
+## LTX Retake
+-          i0 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  OK  source_video_url=v0.mp4
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  该模型不接受图片上游
+-          i1 v0 a1  NO  该模型不接受图片上游
+-          i1 v1 a0  NO  该模型不接受图片上游
+-          i1 v1 a1  NO  该模型不接受图片上游
+-          i2 v0 a0  NO  该模型不接受图片上游
+-          i2 v0 a1  NO  该模型不接受图片上游
+-          i2 v1 a0  NO  该模型不接受图片上游
+-          i2 v1 a1  NO  该模型不接受图片上游
+-          i3 v0 a0  NO  该模型不接受图片上游
+-          i3 v0 a1  NO  该模型不接受图片上游
+-          i3 v1 a0  NO  该模型不接受图片上游
+-          i3 v1 a1  NO  该模型不接受图片上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受图片上游
+-          i1 v2 a0  NO  该模型不接受图片上游
+-          i0 v0 a3  NO  该模型不接受音频上游
+## InfiniTalk
+-          i0 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i0 v0 a1  NO  需要连接一张图片作为源 / 主体
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  NO  需要连接一段音频作为源 / 驱动
+-          i1 v0 a1  OK  source_audio_url=a0.mp3 source_image_url=i0.png
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v0 a1  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v0 a1  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+## LTX Extend
+-          i0 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  OK  source_video_url=v0.mp4
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  该模型不接受图片上游
+-          i1 v0 a1  NO  该模型不接受图片上游
+-          i1 v1 a0  NO  该模型不接受图片上游
+-          i1 v1 a1  NO  该模型不接受图片上游
+-          i2 v0 a0  NO  该模型不接受图片上游
+-          i2 v0 a1  NO  该模型不接受图片上游
+-          i2 v1 a0  NO  该模型不接受图片上游
+-          i2 v1 a1  NO  该模型不接受图片上游
+-          i3 v0 a0  NO  该模型不接受图片上游
+-          i3 v0 a1  NO  该模型不接受图片上游
+-          i3 v1 a0  NO  该模型不接受图片上游
+-          i3 v1 a1  NO  该模型不接受图片上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受图片上游
+-          i1 v2 a0  NO  该模型不接受图片上游
+-          i0 v0 a3  NO  该模型不接受音频上游
+## MultiTalk
+-          i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v0 a1  NO  需要连接一张图片作为源 / 主体
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  source_image_url=i0.png
+-          i1 v0 a1  OK  source_audio_url=a0.mp3 source_image_url=i0.png
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v0 a1  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 2 个。请断开多余的。
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v0 a1  NO  这个模型在当前模式下，图片最多连 1 个，现在连了 3 个。请断开多余的。
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  需要连接一张图片作为源 / 主体
+-          i1 v0 a2  OK  reference_audio_urls=a1.mp3 source_audio_url=a0.mp3 source_image_url=i0.png
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  需要连接一张图片作为源 / 主体
+## Happyhorse 1.1 I2V
+-          i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  first_frame_url=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  first_frame_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  NO  需要连接一张图片作为源 / 主体
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  first_frame_url=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  NO  这个模型只接受首帧：只能连一张图片。
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## Happyhorse 1.1 R2V
+-          i0 v0 a0  NO  这个模型至少要连一个参考图片。
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  reference_image_urls=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+## Happyhorse 1.0 Video Edit
+-          i0 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  OK  source_video_url=v0.mp4
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  OK  reference_image_urls=i0.png source_video_url=v0.mp4
+-          i1 v1 a1  NO  该模型不接受音频上游
+-          i2 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  OK  reference_image_urls=i0.png,i1.png source_video_url=v0.mp4
+-          i2 v1 a1  NO  该模型不接受音频上游
+-          i3 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  OK  reference_image_urls=i0.png,i1.png,i2.png source_video_url=v0.mp4
+-          i3 v1 a1  NO  该模型不接受音频上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a3  NO  该模型不接受音频上游
+## Wan 2.7 T2V
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  OK  source_audio_url=a0.mp3
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  NO  该模型不接受图片上游
+-          i1 v0 a1  NO  该模型不接受图片上游
+-          i1 v1 a0  NO  该模型不接受图片上游
+-          i1 v1 a1  NO  该模型不接受图片上游
+-          i2 v0 a0  NO  该模型不接受图片上游
+-          i2 v0 a1  NO  该模型不接受图片上游
+-          i2 v1 a0  NO  该模型不接受图片上游
+-          i2 v1 a1  NO  该模型不接受图片上游
+-          i3 v0 a0  NO  该模型不接受图片上游
+-          i3 v0 a1  NO  该模型不接受图片上游
+-          i3 v1 a0  NO  该模型不接受图片上游
+-          i3 v1 a1  NO  该模型不接受图片上游
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i1 v0 a2  NO  该模型不接受图片上游
+-          i1 v2 a0  NO  该模型不接受图片上游
+-          i0 v0 a3  NO  这个模型在当前模式下，音频最多连 1 个，现在连了 3 个。请断开多余的。
+## Grok Imagine Video
+-          i0 v0 a0  OK  (no media)
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v0 a0  OK  source_image_url=i0.png
+-          i1 v0 a1  NO  该模型不接受音频上游
+-          i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+-          i2 v0 a1  NO  该模型不接受音频上游
+-          i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+-          i3 v0 a1  NO  该模型不接受音频上游
+-          i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受音频上游
+-          i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+-          i0 v0 a3  NO  该模型不接受音频上游
+keyframes  i0 v0 a0  OK  (no media)
+keyframes  i0 v0 a1  NO  该模型不接受音频上游
+keyframes  i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v0 a0  OK  source_image_url=i0.png
+keyframes  i1 v0 a1  NO  该模型不接受音频上游
+keyframes  i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v0 a0  NO  首帧只能是一张图片。要用多张图，请在参数里改用全能参考。
+keyframes  i2 v0 a1  NO  该模型不接受音频上游
+keyframes  i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v0 a0  NO  首帧只能是一张图片。要用多张图，请在参数里改用全能参考。
+keyframes  i3 v0 a1  NO  该模型不接受音频上游
+keyframes  i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v0 a2  NO  该模型不接受音频上游
+keyframes  i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+keyframes  i0 v0 a3  NO  该模型不接受音频上游
+references i0 v0 a0  OK  (no media)
+references i0 v0 a1  NO  该模型不接受音频上游
+references i0 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v0 a0  OK  reference_image_urls=i0.png
+references i1 v0 a1  NO  该模型不接受音频上游
+references i1 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i1 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v0 a0  OK  reference_image_urls=i0.png,i1.png
+references i2 v0 a1  NO  该模型不接受音频上游
+references i2 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i2 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v0 a0  OK  reference_image_urls=i0.png,i1.png,i2.png
+references i3 v0 a1  NO  该模型不接受音频上游
+references i3 v1 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i3 v1 a1  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a2  NO  该模型不接受音频上游
+references i1 v0 a2  NO  该模型不接受音频上游
+references i1 v2 a0  NO  该模型不接受视频上游，请改用支持视频输入的模型，或改用首帧/末帧图片
+references i0 v0 a3  NO  该模型不接受音频上游
+## Grok Imagine Video Edit
+-          i0 v0 a0  NO  需要连接一段视频作为源 / 驱动
+-          i0 v0 a1  NO  该模型不接受音频上游
+-          i0 v1 a0  OK  source_video_url=v0.mp4
+-          i0 v1 a1  NO  该模型不接受音频上游
+-          i1 v0 a0  NO  该模型不接受图片上游
+-          i1 v0 a1  NO  该模型不接受图片上游
+-          i1 v1 a0  NO  该模型不接受图片上游
+-          i1 v1 a1  NO  该模型不接受图片上游
+-          i2 v0 a0  NO  该模型不接受图片上游
+-          i2 v0 a1  NO  该模型不接受图片上游
+-          i2 v1 a0  NO  该模型不接受图片上游
+-          i2 v1 a1  NO  该模型不接受图片上游
+-          i3 v0 a0  NO  该模型不接受图片上游
+-          i3 v0 a1  NO  该模型不接受图片上游
+-          i3 v1 a0  NO  该模型不接受图片上游
+-          i3 v1 a1  NO  该模型不接受图片上游
+-          i0 v2 a0  NO  这个模型在当前模式下，视频最多连 1 个，现在连了 2 个。请断开多余的。
+-          i0 v0 a2  NO  该模型不接受音频上游
+-          i1 v0 a2  NO  该模型不接受图片上游
+-          i1 v2 a0  NO  该模型不接受图片上游
+-          i0 v0 a3  NO  该模型不接受音频上游

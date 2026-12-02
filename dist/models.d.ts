@@ -1,4 +1,5 @@
 import type { ReasoningEffort } from "./chat.js";
+import type { InputSchema } from "./input_schema.js";
 import type { Transport } from "./transport.js";
 /**
  * One model available on the gateway. Pricing is in **pips** (1 USD =
@@ -46,6 +47,18 @@ export interface Model {
      * models the index doesn't cover and for every other capability.
      */
     score?: number;
+    /**
+     * The request fields the model takes, as a JSON Schema (draft 2020-12)
+     * with `x-` extensions (media roles, modes, …): see docs/input-schema.md.
+     * Check a body with `validateRequest(model, body)`; place media files
+     * with `mediaSlots` / `inputModes` / `pickMode` / `placeMedia`.
+     */
+    input_schema?: InputSchema;
+    /**
+     * Gateway options. Its `inputs` / `constraints` / `catalog` are the
+     * legacy form of `input_schema`, generated from it until they are
+     * retired (no earlier than 2027-03-01); read `input_schema` instead.
+     */
     options?: Record<string, unknown>;
     input_price_per_mtok: number;
     output_price_per_mtok: number;
@@ -74,7 +87,7 @@ export interface Tag {
 /**
  * The `reasoning_effort` levels a chat model takes and its default
  * (`undefined`: the upstream's own), or null when it can't think — read
- * from `options.inputs.reasoning_effort`, for building a selector.
+ * from `input_schema.properties.reasoning_effort`, for building a selector.
  *
  * ```ts
  * const r = reasoningEffort(model); // { levels: ["none", "low", "high", "max"], default: "low" }

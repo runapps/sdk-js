@@ -121,7 +121,34 @@ export {
   defaultModel,
 } from "./models.js";
 
-// Model options schema (input validation + capability introspection)
+// Model input schema (JSON Schema 2020-12): checks and media placement
+export type {
+  InputSchema,
+  PropertySchema,
+  JSONSchema,
+  ModesSpec,
+  MediaKind,
+  MediaRole,
+  MediaLimits,
+  MediaCite,
+  MediaSlot,
+  InputMode,
+  InputModes,
+  MediaCounts,
+  MediaPlacement,
+  FileFacts,
+} from "./input_schema.js";
+export {
+  mediaSlots,
+  inputModes,
+  pickMode,
+  placeMedia,
+  fillOrder,
+  placedFields,
+  citation,
+} from "./input_schema.js";
+
+// Legacy options schema (deprecated: read model.input_schema)
 export type {
   Schema,
   FieldSchema,
@@ -135,7 +162,7 @@ export {
   requiresField,
   allowedValuesFor,
 } from "./model_options.js";
-export type { ValidationError } from "./validate.js";
+export type { ValidationError, ValidateOptions } from "./validate.js";
 export { validateRequest } from "./validate.js";
 
 // Image

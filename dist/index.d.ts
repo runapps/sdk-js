@@ -20,9 +20,11 @@ export type { ChatMessage, ContentPart, ChatTool, ChatResponseFormat, StreamOpti
 export { userMessage, systemMessage, assistantMessage, toolResultMessage, userMessageParts, textPart, imagePart, videoPart, audioPart, } from "./chat.js";
 export type { Model, ModelListOptions, Tag } from "./models.js";
 export { hasCapabilityTag, reasoningEffort, acceptsModality, supportsVoiceClone, supportsInstructText, defaultVoice, defaultModel, } from "./models.js";
+export type { InputSchema, PropertySchema, JSONSchema, ModesSpec, MediaKind, MediaRole, MediaLimits, MediaCite, MediaSlot, InputMode, InputModes, MediaCounts, MediaPlacement, FileFacts, } from "./input_schema.js";
+export { mediaSlots, inputModes, pickMode, placeMedia, fillOrder, placedFields, citation, } from "./input_schema.js";
 export type { Schema, FieldSchema, Constraint, ConstraintKind, Catalog, } from "./model_options.js";
 export { getOptionsSchema, acceptsField, requiresField, allowedValuesFor, } from "./model_options.js";
-export type { ValidationError } from "./validate.js";
+export type { ValidationError, ValidateOptions } from "./validate.js";
 export { validateRequest } from "./validate.js";
 export type { ImageGenerateParams, ImageResult, ImageUsage, ImageResponse, ImageEditParams, ImageFileInput, AsyncImageJob, AsyncImageProgress, } from "./image.js";
 export type { SpeechParams, SpeechResponse, TranscribeParams, TranscribeResponse, AudioFileInput, } from "./audio.js";

@@ -1,5 +1,6 @@
 import type { Model } from "./models.js";
-/** Wire-format options shape returned by /v1/models. */
+/** Wire-format options shape returned by /v1/models.
+ *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
 export interface Schema {
     /**
      * Per-field constraints, keyed by canonical request field name
@@ -13,6 +14,7 @@ export interface Schema {
     /** Rich content (TTS voices, emotions). */
     catalog?: Catalog;
 }
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface FieldSchema {
     type: "string" | "int" | "float" | "bool" | "url" | "url[]" | "string[]" | "file";
     /** Default when omitted is "optional". */
@@ -106,7 +108,9 @@ export interface FieldSchema {
         [k: string]: unknown;
     };
 }
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export type ConstraintKind = "any_of_required" | "mutually_exclusive" | "group_mutex" | "requires_all" | "requires_any" | "items_total" | "pixel_bounds";
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Group {
     /** Stable id; also the value the discriminator field
      *  (`Constraint.name`) takes when this group is active. */
@@ -115,6 +119,7 @@ export interface Group {
     label?: string;
     fields: string[];
 }
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Constraint {
     kind: ConstraintKind;
     fields?: string[];
@@ -158,8 +163,10 @@ export interface Constraint {
 /**
  * Normalize either legacy `string[][]` or new `Group[]` into a
  * uniform `Group[]`. Mirror of sdk-go's `Group.UnmarshalJSON`.
+ * @deprecated Legacy options schema; `input_schema` has `x-modes`.
  */
 export declare function normalizeGroups(g: Constraint["groups"]): Group[];
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Catalog {
     voices?: Array<Record<string, unknown>>;
     emotions?: string[];
@@ -169,21 +176,22 @@ export interface Catalog {
  * Returns null when the model has no options or the blob can't be
  * structurally decoded — callers fall back to whatever default
  * behaviour they had pre-schema.
+ * @deprecated Read `model.input_schema` (docs/input-schema.md); voices
+ * and emotions are in its `x-catalog`.
  */
 export declare function getOptionsSchema(model: Model): Schema | null;
 /**
- * True iff the model declares an Inputs entry for `name` with
- * presence != "forbidden". Use for "should I show this UI chip"
- * decisions.
+ * True iff the model takes the request field `name` (listed and not
+ * forbidden). Use for "should I show this UI chip" decisions.
  */
 export declare function acceptsField(model: Model, name: string): boolean;
 /**
- * True iff the schema marks `name` as presence: "required". Use for
- * red-star UI marks and submit-button gating.
+ * True iff the model requires `name`. Use for red-star UI marks and
+ * submit-button gating.
  */
 export declare function requiresField(model: Model, name: string): boolean;
 /**
- * Discrete enum for the named field, or null if no enum constraint.
+ * The values `name` may take (its `enum`), or null if it has none.
  * Use to populate dropdown options on the client.
  */
 export declare function allowedValuesFor(model: Model, name: string): unknown[] | null;

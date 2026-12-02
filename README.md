@@ -637,7 +637,23 @@ const tts = await client.models.default("text_to_speech");
 const pick = defaultModel(video, "video_generation");        // same, from a list you already have
 ```
 
-`client.models.list()` and `GET /v1/models` need no key or sign-in, so an app can show its model choices before the user signs in. A client that already holds a token (signed in, or given a key) sends it along, never starting a sign-in for it, and then also gets any model the platform has opened to that user only. Leave `model` out of a request and the gateway uses the user's own preferred model, else this default; `is_default` tells an app which one that is, so it can preselect it. Prices are in pips, where 1 USD is 10,000 pips: token prices per million tokens, `fixed_cost` per image, second or call. A video model priced by resolution (Seedance) also lists `fixed_cost_by_resolution`, a second at each resolution; 1080p costs about 2.5× 720p. Each model carries `capability_tags`, such as `t2v`, `i2v`, `voice_clone` or `timestamps`; filter with `hasCapabilityTag`. Chat models list `input_modalities`; check with `acceptsModality`. A chat model also lists `score`, its [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (0–100, higher is stronger; v5.0.1, read 2026-11-19), to weigh against its price; models the index doesn't cover have none. Every model describes its accepted options through `getOptionsSchema(model)`: fields, bounds, enums, cross-field rules, and a catalogue of voices or emotions. `validateRequest(schema, body)` returns every problem at once for a form to show. Model inputs are moving to a JSON Schema (2020-12) `input_schema` on each model, which replaces `options`; the format, extensions, old → new mapping and timeline are in [docs/input-schema.md](docs/input-schema.md). Live prices are also on the [pricing page](https://www.runapps.ai/pricing).
+`client.models.list()` and `GET /v1/models` need no key or sign-in, so an app can show its model choices before the user signs in. A client that already holds a token (signed in, or given a key) sends it along, never starting a sign-in for it, and then also gets any model the platform has opened to that user only. Leave `model` out of a request and the gateway uses the user's own preferred model, else this default; `is_default` tells an app which one that is, so it can preselect it. Prices are in pips, where 1 USD is 10,000 pips: token prices per million tokens, `fixed_cost` per image, second or call. A video model priced by resolution (Seedance) also lists `fixed_cost_by_resolution`, a second at each resolution; 1080p costs about 2.5× 720p. Each model carries `capability_tags`, such as `t2v`, `i2v`, `voice_clone` or `timestamps`; filter with `hasCapabilityTag`. Chat models list `input_modalities`; check with `acceptsModality`. A chat model also lists `score`, its [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (0–100, higher is stronger; v5.0.1, read 2026-11-19), to weigh against its price; models the index doesn't cover have none. Every model describes the request it takes in `input_schema`, a JSON Schema (2020-12) with a few `x-` extensions: fields, bounds, enums, cross-field rules (each with its message), which media goes where, and a catalogue of voices or emotions (`x-catalog`). The format, the extensions and the old → new mapping are in [docs/input-schema.md](docs/input-schema.md). `validateRequest(model, body)` returns every problem at once for a form to show. `options.inputs` / `options.constraints` and `getOptionsSchema(model)` are the deprecated older form of the same thing, leaving `/v1/models` no earlier than 2027-03-01. Live prices are also on the [pricing page](https://www.runapps.ai/pricing).
+
+```ts
+validateRequest(model, { prompt, last_frame_url, duration: 20 });
+// [{ field: "duration", rule: "maximum", reason: "must be at most 15" },
+//  { field: "last_frame_url", rule: "dependentRequired", reason: "last_frame_url needs first_frame_url" }]
+// With what you know of the files, it checks their lengths and sizes too:
+validateRequest(model, body, { files: { [clipUrl]: { seconds: 12, bytes: 3e6 } } });
+
+// Which field each picture, clip or sound goes in, read from the schema alone:
+const counts = { image: pictures.length, video: clips.length, audio: sounds.length };
+const mode = pickMode(model, counts);          // or pickMode(model, counts, "keyframe"): a user's choice of inputModes(model).modes
+const placed = placeMedia(mode, counts);       // placed.left counts what fits nowhere: tell the user, never drop it
+const fields = placedFields(placed, { image: pictures, video: clips, audio: sounds });
+// Seedance, three pictures: { reference_image_urls: [p0, p1, p2] }; with mode "keyframe", two: { first_frame_url: p0, last_frame_url: p1 }
+// mediaSlots(model) lists every media input; citation(slot, i) is how the prompt names item i ("image 2", "<IMAGE_0>").
+```
 
 ## Image, audio, video, embeddings
 
@@ -668,7 +684,7 @@ const hd = await client.image.generateAsync("Topaz Upscale", {
 const speech = await client.audio.speech("MiniMax Speech 2.6 HD", { input: "Hello", voice: "English_radiant_girl", emotion: "happy" });
 const text = await client.audio.transcribe("OpenAI/Whisper", { file: { data: audioBytes, filename: "a.mp3" } });
 const fromUrl = await client.audio.transcribeAsync("Doubao ASR 2.0", { url: "https://…/talk.mp3" }); // no upload
-// speechAsync / transcribeAsync for long jobs; voices and emotions are in getOptionsSchema(model).catalog
+// speechAsync / transcribeAsync for long jobs; voices and emotions are in model.input_schema["x-catalog"]
 
 // Video: always async. quote() prices a call without running it (USD, what the user pays).
 const q = await client.video.quote("Seedance 2.5", { prompt: "a gentle ocean wave", duration: 15, resolution: "720p" });
@@ -891,7 +907,7 @@ Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.a
 
 Sync: `client.sync.status()`, `now()`, `pause()`, `resume()`; option `sync`; events `sync:state`, `db:change`.
 
-Helpers: `hasCapabilityTag`, `acceptsModality`, `getOptionsSchema`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
+Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`, `getOptionsSchema` (deprecated), `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
 
 ### Addresses
 

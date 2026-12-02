@@ -26,6 +26,7 @@ export { ServerService, ServerFunctionError, } from "./server.js";
 export { APIError } from "./errors.js";
 export { userMessage, systemMessage, assistantMessage, toolResultMessage, userMessageParts, textPart, imagePart, videoPart, audioPart, } from "./chat.js";
 export { hasCapabilityTag, reasoningEffort, acceptsModality, supportsVoiceClone, supportsInstructText, defaultVoice, defaultModel, } from "./models.js";
+export { mediaSlots, inputModes, pickMode, placeMedia, fillOrder, placedFields, citation, } from "./input_schema.js";
 export { getOptionsSchema, acceptsField, requiresField, allowedValuesFor, } from "./model_options.js";
 export { validateRequest } from "./validate.js";
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";

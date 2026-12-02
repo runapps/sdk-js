@@ -1,0 +1,3310 @@
+[
+ {
+  "id": "Seedance 2.0",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_audio_urls": false,
+        "reference_image_urls": false,
+        "reference_video_urls": false
+       }
+      },
+      {
+       "properties": {
+        "first_frame_url": false,
+        "last_frame_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (first_frame_url, last_frame_url) or reference (reference_image_urls, reference_video_urls, reference_audio_urls)"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    },
+    {
+     "dependentSchemas": {
+      "reference_audio_urls": {
+       "anyOf": [
+        {
+         "required": [
+          "reference_image_urls"
+         ]
+        },
+        {
+         "required": [
+          "reference_video_urls"
+         ]
+        }
+       ]
+      }
+     },
+     "description": "reference_audio_urls needs at least one of reference_image_urls, reference_video_urls"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Aspect ratio. Renders as tile-grid in playground (each tile shows the shape). Defaults to 16:9, or adaptive with a first frame.",
+     "enum": [
+      "adaptive",
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": false,
+     "description": "Include a generated audio track.",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "callback_url": {
+     "description": "Webhook the upstream POSTs to on status changes.",
+     "format": "uri",
+     "title": "Callback URL",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 70
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds.",
+     "maximum": 15,
+     "minimum": 4,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start keyframe. Mutually exclusive with reference inputs.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "last_frame_url": {
+     "description": "End keyframe. Pairs with First Frame for keyframed generation.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 60
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Reference clips for soundtrack emulation.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 3,
+     "title": "Reference Audios",
+     "type": "array",
+     "x-cite": {
+      "template": "audio {n}",
+      "base": 1
+     },
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 90
+     }
+    },
+    "reference_image_urls": {
+     "description": "Reference stills for character / style guidance.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 9,
+     "title": "Reference Images",
+     "type": "array",
+     "x-cite": {
+      "template": "image {n}",
+      "base": 1
+     },
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "reference_video_urls": {
+     "description": "Reference clips for motion / cinematography emulation.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 3,
+     "title": "Reference Videos",
+     "type": "array",
+     "x-cite": {
+      "template": "video {n}",
+      "base": 1
+     },
+     "x-limits": {
+      "total_max_seconds": 15
+     },
+     "x-media": "video",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 80
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution. 4k comes out as 10-bit H.265, which some players can't decode. Default 720p; 1080p costs about 2.5× as much per second.",
+     "enum": [
+      "480p",
+      "720p",
+      "1080p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "return_last_frame": {
+     "description": "Include a separate URL for the final frame as a still image.",
+     "title": "Return Last Frame",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 30
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "type": "object",
+   "x-modes": {
+    "default": "reference",
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "first_frame_url",
+       "last_frame_url"
+      ],
+      "title": "Keyframe"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls",
+       "reference_video_urls",
+       "reference_audio_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Seedance 2.5",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_audio_urls": false,
+        "reference_image_urls": false,
+        "reference_video_urls": false
+       }
+      },
+      {
+       "properties": {
+        "first_frame_url": false,
+        "last_frame_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (first_frame_url, last_frame_url) or reference (reference_image_urls, reference_video_urls, reference_audio_urls)"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Aspect ratio. Renders as tile-grid in playground (each tile shows the shape).",
+     "enum": [
+      "adaptive",
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4",
+      "21:9"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": false,
+     "description": "Include a generated audio track.",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "callback_url": {
+     "description": "Webhook the upstream POSTs to on status changes.",
+     "format": "uri",
+     "title": "Callback URL",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 70
+     }
+    },
+    "draft": {
+     "description": "Faster, cheaper preview pass, always at 480p. Step 2 (draft_task_id) promotes a draft to final.",
+     "title": "Draft Mode",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 40
+     }
+    },
+    "draft_task_id": {
+     "description": "Draft mode step 2: the draft_task_id of a succeeded draft: true task. Renders it at 1080p, reusing its prompt, inputs, duration, ratio and audio — send none of those. Bills the draft's reference video seconds again.",
+     "title": "Draft Task ID",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 6
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (4–30).",
+     "maximum": 30,
+     "minimum": 4,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start keyframe. Mutually exclusive with reference inputs.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "last_frame_url": {
+     "description": "End keyframe. Pairs with First Frame for keyframed generation.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 60
+     }
+    },
+    "omni_reference_task_type": {
+     "description": "With reference inputs: edit — change @video1 (say 加上/删除/替换; output keeps its shape and length); extend — 向前/向后延长 @video1; reference — a new scene from the references; auto — the model decides. edit and extend set the ratio to adaptive.",
+     "enum": [
+      "auto",
+      "reference",
+      "edit",
+      "extend"
+     ],
+     "title": "Task Type",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 5
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Reference clips for soundtrack emulation.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 10,
+     "title": "Reference Audios",
+     "type": "array",
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 90
+     }
+    },
+    "reference_image_urls": {
+     "description": "Reference stills for character / style guidance.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 30,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "reference_video_urls": {
+     "description": "Reference clips for motion / cinematography emulation.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 10,
+     "title": "Reference Videos",
+     "type": "array",
+     "x-media": "video",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 80
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution. 1080p comes out as 10-bit H.265. Default 720p; 1080p costs about 2.5× as much per second.",
+     "enum": [
+      "480p",
+      "720p",
+      "1080p"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "return_last_frame": {
+     "description": "Include a separate URL for the final frame as a still image.",
+     "title": "Return Last Frame",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 30
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "type": "object",
+   "x-modes": {
+    "default": "reference",
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "first_frame_url",
+       "last_frame_url"
+      ],
+      "title": "Keyframe"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls",
+       "reference_video_urls",
+       "reference_audio_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Wan 3.0",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_audio_urls": false,
+        "reference_image_urls": false,
+        "reference_video_urls": false
+       }
+      },
+      {
+       "properties": {
+        "first_frame_url": false,
+        "last_frame_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (first_frame_url, last_frame_url) or reference (reference_image_urls, reference_video_urls, reference_audio_urls)"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "adaptive",
+     "description": "adaptive picks the shape from the inputs and prompt.",
+     "enum": [
+      "adaptive",
+      "21:9",
+      "16:9",
+      "4:3",
+      "1:1",
+      "3:4",
+      "9:16"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": true,
+     "description": "Generate sound — speech, effects and music. Doesn't change the price.",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (2–30). With reference videos, their length plus this must be ≤30.",
+     "maximum": 30,
+     "minimum": 2,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Image used exactly as the first frame. Can't be combined with reference inputs.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "last_frame_url": {
+     "description": "Image used exactly as the last frame. Needs First Frame.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 60
+     }
+    },
+    "prompt": {
+     "description": "Describe the video (up to 20,000 characters). Cite references as \"Image 1\", \"Video 1\", \"Audio 1\" — numbered per type, in array order. To edit or extend a clip, pass it as a reference video and describe the change to Video 1.",
+     "examples": [
+      "A golden retriever running on a sunny beach at sunset, waves crashing behind it, slow-motion tracking shot, cinematic lighting.",
+      "Image 1 walks into the café from Video 1, sits down and says to the camera in the voice of Audio 1: \"Morning! Let's try their new latte.\""
+     ],
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "prompt_extend": {
+     "default": true,
+     "description": "Let an LLM expand short prompts: better results, slower. Turn off to keep your exact wording.",
+     "title": "Prompt Rewrite",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 20
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Up to 5 clips (wav/mp3, 1–15 s each, ≤15 s in all) for voices or music — \"Audio 1\"…",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Audios",
+     "type": "array",
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 90
+     }
+    },
+    "reference_image_urls": {
+     "description": "Up to 10 images (characters, products, scenes, style) — \"Image 1\"… in the prompt. JPEG/PNG/BMP/WEBP, 240–8000 px per side, ≤20 MB.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 10,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "reference_video_urls": {
+     "description": "Up to 5 clips (mp4/mov, 1–15 s each, ≤15 s in all, ≥16 fps) — \"Video 1\"… Their length plus Duration must be ≤30 s; input seconds are billed too.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Videos",
+     "type": "array",
+     "x-media": "video",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 80
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution. Default 720P; per second, 720P costs 2× and 1080P 4× the 480P price.",
+     "enum": [
+      "480P",
+      "720P",
+      "1080P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "type": "object",
+   "x-modes": {
+    "default": "reference",
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "first_frame_url",
+       "last_frame_url"
+      ],
+      "title": "Keyframe"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls",
+       "reference_video_urls",
+       "reference_audio_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Aliyun Wan R2V",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "anyOf": [
+      {
+       "required": [
+        "reference_image_urls"
+       ]
+      },
+      {
+       "required": [
+        "reference_video_urls"
+       ]
+      }
+     ],
+     "description": "Give at least one of reference_image_urls, reference_video_urls"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Aspect ratio. Renders as tile-grid in playground (each tile shows the shape).",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "duration": {
+     "default": 10,
+     "description": "Output length in seconds: 2–10 with a reference video, otherwise 2–15.",
+     "maximum": 15,
+     "minimum": 2,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Opening frame. Needs at least one reference too; its shape overrides Aspect Ratio.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Voice for each reference (timbre only), videos first, then images. wav/mp3, 1–10 s.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Audios",
+     "type": "array",
+     "x-limits": {
+      "min_seconds": 1,
+      "max_seconds": 10
+     },
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 90
+     }
+    },
+    "reference_image_urls": {
+     "description": "Characters or objects to keep. 1–5 images and videos in total.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Images",
+     "type": "array",
+     "x-cite": {
+      "template": "Image {n}",
+      "base": 1
+     },
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "reference_video_urls": {
+     "description": "Characters to keep. 1–5 images and videos in total. Up to 5 s of input video is billed.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Videos",
+     "type": "array",
+     "x-cite": {
+      "template": "Video {n}",
+      "base": 1
+     },
+     "x-limits": {
+      "min_seconds": 1,
+      "max_seconds": 30
+     },
+     "x-media": "video",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 80
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution. Upstream uppercases. Default 720p; 1080P costs about 1.5–1.7× as much per second.",
+     "enum": [
+      "720p",
+      "1080p"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "type": "object",
+   "x-items-total": [
+    {
+     "max": 5,
+     "min": 1,
+     "properties": [
+      "reference_image_urls",
+      "reference_video_urls"
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "id": "MiniMax Hailuo 2.3",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "duration": {
+     "default": 6,
+     "description": "Clip length in seconds: 6 or 10 (10 s at 768P only).",
+     "enum": [
+      6,
+      10
+     ],
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start image (image-to-video): the clip opens on it. JPG, PNG or WebP under 20 MB, short side over 300 px, ratio 2:5 to 5:2.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate. Required unless First Frame is set (max 2000 chars).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "768P",
+     "description": "Output resolution. 1080P only at 6 s; 10 s clips are 768P only.",
+     "enum": [
+      "768P",
+      "1080P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "id": "MiniMax Hailuo 3 (H3)",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_audio_urls": false,
+        "reference_image_urls": false,
+        "reference_video_urls": false
+       }
+      },
+      {
+       "properties": {
+        "first_frame_url": false,
+        "last_frame_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (first_frame_url, last_frame_url) or reference (reference_image_urls, reference_video_urls, reference_audio_urls)"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    },
+    {
+     "dependentSchemas": {
+      "reference_audio_urls": {
+       "anyOf": [
+        {
+         "required": [
+          "reference_image_urls"
+         ]
+        },
+        {
+         "required": [
+          "reference_video_urls"
+         ]
+        }
+       ]
+      }
+     },
+     "description": "reference_audio_urls needs at least one of reference_image_urls, reference_video_urls"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "adaptive",
+     "description": "Sent as MiniMax `ratio`. With a first frame the input image sets the shape and any value here is ignored. 'adaptive' follows a reference image or video. Text-only requests need a fixed ratio and get 16:9 when this is left out or 'adaptive'.",
+     "enum": [
+      "adaptive",
+      "21:9",
+      "16:9",
+      "4:3",
+      "1:1",
+      "3:4",
+      "9:16"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 25,
+      "widget": "tile"
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (integer, 4-15).",
+     "maximum": 15,
+     "minimum": 4,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start keyframe (image-to-video). Mutually exclusive with reference inputs.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "last_frame_url": {
+     "description": "End keyframe. Pairs with First Frame for from-to generation.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 60
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate (required; max 7000 chars).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Up to 3 hosted reference audio files (reference-to-video).",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 3,
+     "title": "Reference Audio",
+     "type": "array",
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 90
+     }
+    },
+    "reference_image_urls": {
+     "description": "Up to 9 hosted reference images (reference-to-video).",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 9,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "reference_video_urls": {
+     "description": "Up to 3 hosted reference videos (reference-to-video).",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 3,
+     "title": "Reference Videos",
+     "type": "array",
+     "x-media": "video",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 80
+     }
+    },
+    "resolution": {
+     "default": "768P",
+     "description": "Output resolution. Default 768P; 2K costs about 1.6× as much per second.",
+     "enum": [
+      "768P",
+      "2K"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "type": "object",
+   "x-items-total": [
+    {
+     "max": 12,
+     "properties": [
+      "reference_image_urls",
+      "reference_video_urls",
+      "reference_audio_urls"
+     ]
+    }
+   ],
+   "x-modes": {
+    "default": "reference",
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "first_frame_url",
+       "last_frame_url"
+      ],
+      "title": "Keyframe"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls",
+       "reference_video_urls",
+       "reference_audio_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Veo 3.1",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_image_urls": false
+       }
+      },
+      {
+       "properties": {
+        "first_frame_url": false,
+        "last_frame_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (first_frame_url, last_frame_url) or reference (reference_image_urls)"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Aspect ratio. Renders as tile-grid in playground (each tile shows the shape).",
+     "enum": [
+      "16:9",
+      "9:16"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": false,
+     "description": "Include a generated audio track.",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "duration": {
+     "default": 8,
+     "description": "Output length in seconds. Reference images always render 8 s.",
+     "enum": [
+      4,
+      6,
+      8
+     ],
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start keyframe. Mutually exclusive with reference inputs.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 50
+     }
+    },
+    "frames": {
+     "description": "Frame count at 24 fps, alternative to duration: 96, 144 or 192.",
+     "title": "Frames",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 5
+     }
+    },
+    "last_frame_url": {
+     "description": "End keyframe. Pairs with First Frame for keyframed generation.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 60
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_image_urls": {
+     "description": "Reference stills for character / style guidance.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 3,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution. 1080p and 4k require duration=8s.",
+     "enum": [
+      "720p",
+      "1080p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "maximum": 4294967295,
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    }
+   },
+   "type": "object",
+   "x-modes": {
+    "default": "reference",
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "first_frame_url",
+       "last_frame_url"
+      ],
+      "title": "Keyframe"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Wan2.7",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Output shape. Leave unset to follow the source.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio_setting": {
+     "default": "auto",
+     "description": "auto: new audio if the prompt asks for it, otherwise the model decides. origin: keep the source's audio.",
+     "enum": [
+      "auto",
+      "origin"
+     ],
+     "title": "Audio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 40,
+      "widget": "segmented"
+     }
+    },
+    "duration": {
+     "description": "Keep only the source's first N seconds (2–10). Leave unset for the whole clip.",
+     "maximum": 10,
+     "minimum": 2,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "The edit to make, as an instruction (up to 5,000 characters).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_image_urls": {
+     "description": "Up to 4 images of what to insert. No alpha, ≤20 MB each.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 4,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 70
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution. Upstream uppercases. Default 720P; 1080P costs about 1.5–1.7× as much per second.",
+     "enum": [
+      "720P",
+      "1080P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "source_video_url": {
+     "description": "Video to edit. MP4/MOV, 2–10 s, 240–4096 px, ratio 1:8–8:1, ≤100 MB.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX 2.5 Fast",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Omitted: the first frame's shape, else 16:9.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "3:2",
+      "2:3"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": true,
+     "description": "Generate a soundtrack matching the scene (dialogue, effects, ambience).",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "camera_motion": {
+     "enum": [
+      "none",
+      "static",
+      "dolly_in",
+      "dolly_out",
+      "dolly_left",
+      "dolly_right",
+      "jib_up",
+      "jib_down",
+      "focus_shift"
+     ],
+     "title": "Camera Motion",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "duration": {
+     "default": 6,
+     "description": "12–20 s only at 720p/1080p and 24/25 fps.",
+     "enum": [
+      6,
+      8,
+      10,
+      12,
+      14,
+      16,
+      18,
+      20
+     ],
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start image (PNG, JPEG or WEBP). With it the call is image-to-video; without, text-to-video.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "fps": {
+     "default": 24,
+     "description": "48 and 50 fps allow 6, 8 or 10 s.",
+     "enum": [
+      24,
+      25,
+      48,
+      50
+     ],
+     "title": "Frame Rate",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 35,
+      "widget": "segmented"
+     }
+    },
+    "last_frame_url": {
+     "description": "End image; the video moves from the first frame to this one. Needs First Frame.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "720p",
+      "1080p",
+      "1440p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX 2.5 Pro",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Omitted: the first frame's shape, else 16:9.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "3:2",
+      "2:3"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "audio": {
+     "default": true,
+     "description": "Generate a soundtrack matching the scene (dialogue, effects, ambience).",
+     "title": "Generate Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "output",
+      "order": 40
+     }
+    },
+    "camera_motion": {
+     "enum": [
+      "none",
+      "static",
+      "dolly_in",
+      "dolly_out",
+      "dolly_left",
+      "dolly_right",
+      "jib_up",
+      "jib_down",
+      "focus_shift"
+     ],
+     "title": "Camera Motion",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "duration": {
+     "default": 6,
+     "description": "Output length in seconds.",
+     "enum": [
+      6,
+      8,
+      10
+     ],
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start image (PNG, JPEG or WEBP). With it the call is image-to-video; without, text-to-video.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "fps": {
+     "default": 24,
+     "description": "48 and 50 fps allow 6, 8 or 10 s.",
+     "enum": [
+      24,
+      25,
+      48,
+      50
+     ],
+     "title": "Frame Rate",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 35,
+      "widget": "segmented"
+     }
+    },
+    "last_frame_url": {
+     "description": "End image; the video moves from the first frame to this one. Needs First Frame.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "720p",
+      "1080p",
+      "1440p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Wan 2.2 Animate Move",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "mode": {
+     "default": "wan-pro",
+     "description": "wan-pro: smoother, higher quality, slower. wan-std: faster, a third cheaper per second.",
+     "enum": [
+      "wan-pro",
+      "wan-std"
+     ],
+     "title": "Mode",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "source_image_url": {
+     "description": "Character whose look is kept (the subject that performs the motion).",
+     "format": "uri",
+     "title": "Source Image",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "source_video_url": {
+     "description": "Motion template the character copies. Its length sets the output's.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "motion",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "source_image_url",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX 2.5 Fast Audio-to-Video",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "anyOf": [
+      {
+       "required": [
+        "prompt"
+       ]
+      },
+      {
+       "required": [
+        "first_frame_url"
+       ]
+      }
+     ],
+     "description": "Give at least one of prompt, first_frame_url"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Omitted: the first frame's shape, else 16:9.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "3:2",
+      "2:3"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "camera_motion": {
+     "enum": [
+      "none",
+      "static",
+      "dolly_in",
+      "dolly_out",
+      "dolly_left",
+      "dolly_right",
+      "jib_up",
+      "jib_down",
+      "focus_shift"
+     ],
+     "title": "Camera Motion",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "first_frame_url": {
+     "description": "Optional start image.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "fps": {
+     "default": 24,
+     "enum": [
+      24,
+      25,
+      48,
+      50
+     ],
+     "title": "Frame Rate",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 35,
+      "widget": "segmented"
+     }
+    },
+    "last_frame_url": {
+     "description": "End image; the video moves from the first frame to this one. Needs First Frame.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Required unless a first frame is given.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "720p",
+      "1080p",
+      "1440p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "source_audio_url": {
+     "description": "MP3 only, 2–20 s (2–10 s at 1440p/4K). Sets the video's length and the price. M4A, OGG and uncompressed (PCM) WAV are refused.",
+     "format": "uri",
+     "title": "Source Audio",
+     "type": "string",
+     "x-accept": [
+      "audio/mpeg"
+     ],
+     "x-limits": {
+      "min_seconds": 2,
+      "max_seconds": 20
+     },
+     "x-media": "audio",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 5,
+      "widget": "audio"
+     }
+    }
+   },
+   "required": [
+    "source_audio_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX 2.5 Pro Audio-to-Video",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "anyOf": [
+      {
+       "required": [
+        "prompt"
+       ]
+      },
+      {
+       "required": [
+        "first_frame_url"
+       ]
+      }
+     ],
+     "description": "Give at least one of prompt, first_frame_url"
+    },
+    {
+     "dependentRequired": {
+      "last_frame_url": [
+       "first_frame_url"
+      ]
+     },
+     "description": "last_frame_url needs first_frame_url"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Omitted: the first frame's shape, else 16:9.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "3:2",
+      "2:3"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "camera_motion": {
+     "enum": [
+      "none",
+      "static",
+      "dolly_in",
+      "dolly_out",
+      "dolly_left",
+      "dolly_right",
+      "jib_up",
+      "jib_down",
+      "focus_shift"
+     ],
+     "title": "Camera Motion",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "first_frame_url": {
+     "description": "Optional start image.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "fps": {
+     "default": 24,
+     "enum": [
+      24,
+      25,
+      48,
+      50
+     ],
+     "title": "Frame Rate",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 35,
+      "widget": "segmented"
+     }
+    },
+    "last_frame_url": {
+     "description": "End image; the video moves from the first frame to this one. Needs First Frame.",
+     "format": "uri",
+     "title": "Last Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "last_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Required unless a first frame is given.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "720p",
+      "1080p",
+      "1440p",
+      "4k"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "source_audio_url": {
+     "description": "MP3 only, 2–10 s. Sets the video's length and the price. M4A, OGG and uncompressed (PCM) WAV are refused.",
+     "format": "uri",
+     "title": "Source Audio",
+     "type": "string",
+     "x-accept": [
+      "audio/mpeg"
+     ],
+     "x-limits": {
+      "min_seconds": 2,
+      "max_seconds": 10
+     },
+     "x-media": "audio",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 5,
+      "widget": "audio"
+     }
+    }
+   },
+   "required": [
+    "source_audio_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Wan 2.2 Animate Mix",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "mode": {
+     "default": "wan-pro",
+     "description": "wan-pro: smoother, higher quality, slower. wan-std: faster, about 30% cheaper per second.",
+     "enum": [
+      "wan-pro",
+      "wan-std"
+     ],
+     "title": "Mode",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "source_image_url": {
+     "description": "Subject portrait whose identity will be applied to the video (character replacement).",
+     "format": "uri",
+     "title": "Source Image",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "source_video_url": {
+     "description": "Source scene whose character will be replaced with the subject.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "source_image_url",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX Retake",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "duration": {
+     "default": 4,
+     "description": "At least 2 s, at most 505 frames (about 21 s at 24 fps).",
+     "maximum": 21,
+     "minimum": 2,
+     "title": "Section Length (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "mode": {
+     "default": "replace_audio_and_video",
+     "enum": [
+      "replace_audio_and_video",
+      "replace_video",
+      "replace_audio"
+     ],
+     "title": "Replace",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "segmented"
+     }
+    },
+    "prompt": {
+     "description": "What happens in the regenerated section.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "source_video_url": {
+     "description": "The video to edit: at least 3 s (73 frames), up to 4K. MP4 or MOV (H.264/H.265); up to 32 MB by URL, 15 MB as a data: URI.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 5
+     }
+    },
+    "start_time": {
+     "description": "Where the section starts; at least 2 s of video must follow.",
+     "minimum": 0,
+     "title": "Start (s)",
+     "type": "number",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    }
+   },
+   "required": [
+    "duration",
+    "source_video_url",
+    "start_time"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "InfiniTalk",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "acceleration": {
+     "default": "regular",
+     "description": "Speed/quality trade-off. \"high\" is fastest but slightly lower fidelity.",
+     "enum": [
+      "none",
+      "regular",
+      "high"
+     ],
+     "title": "Acceleration",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 20,
+      "widget": "radio"
+     }
+    },
+    "frames": {
+     "description": "Frames at 25 fps, 41–721 (≈1.6–28.8 s). Leave it out and the video follows the audio (WAV or MP3), capped at 721. Longer than the audio is refused.",
+     "maximum": 721,
+     "minimum": 41,
+     "title": "Frames",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 10
+     }
+    },
+    "prompt": {
+     "description": "Text guidance for the video (scene, mood, camera).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 30,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "480p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "480p",
+      "720p"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 42,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "source_audio_url": {
+     "description": "Audio clip the avatar will lip-sync to. Public URL or data: URI. WAV or MP3, unless `frames` is set.",
+     "format": "uri",
+     "title": "Speech Audio",
+     "type": "string",
+     "x-media": "audio",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20,
+      "widget": "audio"
+     }
+    },
+    "source_image_url": {
+     "description": "Portrait / avatar still. Auto-resized + center-cropped if the aspect ratio doesn't match the chosen resolution.",
+     "format": "uri",
+     "title": "Avatar Image",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "source_audio_url",
+    "source_image_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "LTX Extend",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "context": {
+     "description": "Seconds of the input the model looks at, at most 20. Context + added length ≤ 505 frames at the input's frame rate (~21 s at 24 fps). Omitted: LTX uses as much as fits, and that is what's billed.",
+     "maximum": 20,
+     "minimum": 1,
+     "title": "Context (s)",
+     "type": "number",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "duration": {
+     "default": 4,
+     "description": "Seconds to add, 2–20, and at most 505 frames at the input's frame rate (~16.8 s at 30 fps).",
+     "maximum": 20,
+     "minimum": 2,
+     "title": "Add (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "mode": {
+     "default": "end",
+     "enum": [
+      "end",
+      "start"
+     ],
+     "title": "Where",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "segmented"
+     }
+    },
+    "prompt": {
+     "description": "What happens in the added part.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "source_video_url": {
+     "description": "The video to extend: at least 3 s (73 frames), up to 4K. MP4 or MOV (H.264/H.265); up to 100 MB by URL, 15 MB as a data: URI.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 5
+     }
+    }
+   },
+   "required": [
+    "duration",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "MultiTalk",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "acceleration": {
+     "default": "regular",
+     "description": "Speed/quality trade-off. \"high\" is fastest but slightly lower fidelity.",
+     "enum": [
+      "none",
+      "regular",
+      "high"
+     ],
+     "title": "Acceleration",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 20,
+      "widget": "radio"
+     }
+    },
+    "frames": {
+     "description": "Frames at 25 fps, 41–241 (≈1.6–9.6 s). Leave it out and the video follows the longest audio track (WAV or MP3), capped at 241.",
+     "maximum": 241,
+     "minimum": 41,
+     "title": "Frames",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 20
+     }
+    },
+    "prompt": {
+     "description": "Scene / dialogue guidance (mood, camera, action).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 30,
+      "widget": "textarea"
+     }
+    },
+    "reference_audio_urls": {
+     "description": "Up to 2 audios. When source_audio_url is set, the first reference becomes person 2. When source_audio_url is empty, the first reference becomes person 1 and the second (if any) becomes person 2. Audios beyond the first 2 are dropped — the upstream model only supports 2 speakers.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 2,
+     "title": "Additional Audio",
+     "type": "array",
+     "x-media": "audio",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 25
+     }
+    },
+    "resolution": {
+     "default": "480p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "480p",
+      "720p"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 81,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    },
+    "source_audio_url": {
+     "description": "Speech audio for the first speaker. Can be left blank if reference_audio_urls supplies both speakers — the gateway picks audios in order: source first (if set), then reference array.",
+     "format": "uri",
+     "title": "Person 1 Audio",
+     "type": "string",
+     "x-media": "audio",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20,
+      "widget": "audio"
+     }
+    },
+    "source_image_url": {
+     "description": "Portrait / scene image. Resized + center-cropped to match the chosen resolution.",
+     "format": "uri",
+     "title": "Subject Image",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 10
+     }
+    },
+    "use_only_first_audio": {
+     "description": "Render only person 1, even if person 2 audio is supplied.",
+     "title": "Use Only First Audio",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 30
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "source_image_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Happyhorse 1.1 I2V",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (3–15).",
+     "maximum": 15,
+     "minimum": 3,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "first_frame_url": {
+     "description": "Start image. Mapped to media[0].type=first_frame on the wire. JPEG/PNG/BMP/WEBP, ≥300px, ratio 1:2.5 – 2.5:1, ≤10MB.",
+     "format": "uri",
+     "title": "First Frame",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "prompt": {
+     "description": "Describe the desired motion (max 2500 chars).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution tier. Default 720P; 480P costs half as much per second, 1080P about 1.3×.",
+     "enum": [
+      "1080P",
+      "720P",
+      "480P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "Reproducibility seed.",
+     "maximum": 2147483647,
+     "minimum": 0,
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "watermark": {
+     "default": false,
+     "description": "Stamp the \"Happy Horse\" watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "first_frame_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Happyhorse 1.1 R2V",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Output framing.",
+     "enum": [
+      "16:9",
+      "9:16",
+      "3:4",
+      "4:3",
+      "4:5",
+      "5:4",
+      "1:1",
+      "9:21",
+      "21:9"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (3–15).",
+     "maximum": 15,
+     "minimum": 3,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene. Refer to references as character1, character2, ... matching the upload order. Max 2500 chars.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_image_urls": {
+     "description": "1–9 reference characters/scenes. JPEG/PNG/BMP/WEBP, short edge ≥400px, ≤10MB each.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 9,
+     "minItems": 1,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution tier. Default 720P; 480P costs half as much per second, 1080P about 1.3×.",
+     "enum": [
+      "1080P",
+      "720P",
+      "480P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "maximum": 2147483647,
+     "minimum": 0,
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "watermark": {
+     "default": false,
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "reference_image_urls"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Happyhorse 1.0 Video Edit",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "audio_setting": {
+     "default": "auto",
+     "description": "auto: the model decides. origin: keep the source's audio.",
+     "enum": [
+      "auto",
+      "origin"
+     ],
+     "title": "Audio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 40,
+      "widget": "segmented"
+     }
+    },
+    "prompt": {
+     "description": "Describe the edit (max 2500 chars).",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_image_urls": {
+     "description": "Up to 5 images used as visual guides for the edit.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 5,
+     "title": "Reference Images",
+     "type": "array",
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "720P",
+      "1080P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "maximum": 2147483647,
+     "minimum": 0,
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "source_video_url": {
+     "description": "Video to edit. MP4/MOV, 3–60s, ≥360px short edge, 1:2.5 – 2.5:1 ratio, ≤100MB, >8 fps. Output capped at 15s (longer inputs auto-trimmed).",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "watermark": {
+     "default": false,
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Wan 2.7 T2V",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Aspect ratio. Renders as tile-grid in playground (each tile shows the shape).",
+     "enum": [
+      "16:9",
+      "9:16",
+      "1:1",
+      "4:3",
+      "3:4"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 10,
+      "widget": "tile"
+     }
+    },
+    "duration": {
+     "default": 5,
+     "description": "Output length in seconds (2–15).",
+     "maximum": 15,
+     "minimum": 2,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 30
+     }
+    },
+    "prompt": {
+     "description": "Describe the scene to generate.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "resolution": {
+     "default": "720P",
+     "description": "Output resolution. Upstream uppercases. Default 720P; 1080P costs about 1.5–1.7× as much per second.",
+     "enum": [
+      "720P",
+      "1080P"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "segmented"
+     }
+    },
+    "seed": {
+     "default": 0,
+     "description": "RNG seed for reproducible output. 0 = random.",
+     "title": "Seed",
+     "type": "integer",
+     "x-ui": {
+      "group": "advanced",
+      "order": 50
+     }
+    },
+    "source_audio_url": {
+     "description": "Audio that drives the output (lip-sync, dialogue alignment, motion match).",
+     "format": "uri",
+     "title": "Source Audio",
+     "type": "string",
+     "x-media": "audio",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 40,
+      "widget": "audio"
+     }
+    },
+    "watermark": {
+     "description": "Show provider watermark on output.",
+     "title": "Watermark",
+     "type": "boolean",
+     "x-ui": {
+      "group": "advanced",
+      "order": 10
+     }
+    }
+   },
+   "required": [
+    "prompt"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "id": "Grok Imagine Video",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "allOf": [
+    {
+     "$comment": "generated from x-modes",
+     "anyOf": [
+      {
+       "properties": {
+        "reference_image_urls": false
+       }
+      },
+      {
+       "properties": {
+        "source_image_url": false
+       }
+      }
+     ],
+     "description": "Use one option's inputs at a time: keyframe (source_image_url) or reference (reference_image_urls)"
+    }
+   ],
+   "properties": {
+    "aspect_ratio": {
+     "default": "16:9",
+     "description": "Output framing.",
+     "enum": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ],
+     "title": "Aspect Ratio",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 20,
+      "widget": "tile"
+     }
+    },
+    "duration": {
+     "default": 8,
+     "description": "Output video length in seconds (at most 10 with reference images).",
+     "maximum": 15,
+     "minimum": 1,
+     "title": "Duration (s)",
+     "type": "integer",
+     "x-ui": {
+      "group": "output",
+      "order": 10
+     }
+    },
+    "prompt": {
+     "description": "Describe the video. For text-to-video this is required; for image-to-video it's optional (used as motion / style cue); for reference-to-video required and may reference inputs via <IMAGE_0>, <IMAGE_1>, … tokens.",
+     "title": "Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "reference_image_urls": {
+     "description": "Up to 7 reference images for reference-to-video (R2V), which allows at most 10 s. Refer to them in the prompt as <IMAGE_0>, <IMAGE_1>, … in the order given.",
+     "items": {
+      "format": "uri",
+      "type": "string"
+     },
+     "maxItems": 7,
+     "title": "Reference Images (R2V)",
+     "type": "array",
+     "x-cite": {
+      "template": "<IMAGE_{n}>",
+      "base": 0
+     },
+     "x-media": "image",
+     "x-role": "reference",
+     "x-ui": {
+      "group": "main",
+      "order": 30
+     }
+    },
+    "resolution": {
+     "default": "720p",
+     "description": "Output resolution tier. Renders as segmented pills in the playground.",
+     "enum": [
+      "480p",
+      "720p"
+     ],
+     "title": "Resolution",
+     "type": "string",
+     "x-ui": {
+      "group": "output",
+      "order": 30,
+      "widget": "segmented"
+     }
+    },
+    "source_image_url": {
+     "description": "Single image to animate. Public URL or data:image/...;base64 URI. When set the upstream routes to image-to-video.",
+     "format": "uri",
+     "title": "Source Image (I2V)",
+     "type": "string",
+     "x-media": "image",
+     "x-role": "first_frame",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "user": {
+     "title": "User Tag",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 90
+     }
+    }
+   },
+   "type": "object",
+   "x-modes": {
+    "name": "mode",
+    "options": [
+     {
+      "name": "keyframe",
+      "properties": [
+       "source_image_url"
+      ],
+      "title": "First frame"
+     },
+     {
+      "name": "reference",
+      "properties": [
+       "reference_image_urls"
+      ],
+      "title": "Reference"
+     }
+    ],
+    "title": "Animation mode"
+   }
+  }
+ },
+ {
+  "id": "Grok Imagine Video Edit",
+  "object": "model",
+  "capability": "video_generation",
+  "input_schema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "prompt": {
+     "description": "Describe how to transform the source clip. E.g. \"make the scene night time with neon lights\", \"render in oil-painting style\".",
+     "title": "Edit Prompt",
+     "type": "string",
+     "x-ui": {
+      "group": "main",
+      "order": 10,
+      "widget": "textarea"
+     }
+    },
+    "source_video_url": {
+     "description": "MP4 (H.264, H.265, or AV1) to be edited per the prompt. Public URL or data:video/mp4;base64 URI. Output length / dimensions inherit from the source.",
+     "format": "uri",
+     "title": "Source Video",
+     "type": "string",
+     "x-accept": [
+      "video/mp4"
+     ],
+     "x-media": "video",
+     "x-role": "source",
+     "x-ui": {
+      "group": "main",
+      "order": 20
+     }
+    },
+    "user": {
+     "title": "User Tag",
+     "type": "string",
+     "x-ui": {
+      "group": "advanced",
+      "order": 90
+     }
+    }
+   },
+   "required": [
+    "prompt",
+    "source_video_url"
+   ],
+   "type": "object"
+  }
+ }
+]

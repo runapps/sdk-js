@@ -1,11 +1,14 @@
-// Mirror of internal/api/options_schema/types.go on the JS side.
-// See API.md "Options schema" for the full contract; the gateway
-// materialises this from the legacy options blob at /v1/models
-// response time.
+// The legacy options schema (`options.inputs` / `.constraints` /
+// `.catalog`), deprecated: models now publish `input_schema` (JSON Schema
+// 2020-12, docs/input-schema.md), and these keys leave /v1/models no
+// earlier than 2027-03-01. acceptsField / requiresField / allowedValuesFor
+// read `input_schema` when the model has one.
 
 import type { Model } from "./models.js";
+import type { PropertySchema } from "./input_schema.js";
 
-/** Wire-format options shape returned by /v1/models. */
+/** Wire-format options shape returned by /v1/models.
+ *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
 export interface Schema {
   /**
    * Per-field constraints, keyed by canonical request field name
@@ -20,6 +23,7 @@ export interface Schema {
   catalog?: Catalog;
 }
 
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface FieldSchema {
   type:
     | "string"
@@ -123,6 +127,7 @@ export interface FieldSchema {
   };
 }
 
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export type ConstraintKind =
   | "any_of_required"
   | "mutually_exclusive"
@@ -132,6 +137,7 @@ export type ConstraintKind =
   | "items_total"
   | "pixel_bounds";
 
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Group {
   /** Stable id; also the value the discriminator field
    *  (`Constraint.name`) takes when this group is active. */
@@ -141,6 +147,7 @@ export interface Group {
   fields: string[];
 }
 
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Constraint {
   kind: ConstraintKind;
   fields?: string[];
@@ -185,6 +192,7 @@ export interface Constraint {
 /**
  * Normalize either legacy `string[][]` or new `Group[]` into a
  * uniform `Group[]`. Mirror of sdk-go's `Group.UnmarshalJSON`.
+ * @deprecated Legacy options schema; `input_schema` has `x-modes`.
  */
 export function normalizeGroups(g: Constraint["groups"]): Group[] {
   if (!g) return [];
@@ -193,6 +201,7 @@ export function normalizeGroups(g: Constraint["groups"]): Group[] {
   );
 }
 
+/** @deprecated Part of the legacy options schema; read `model.input_schema`. */
 export interface Catalog {
   voices?: Array<Record<string, unknown>>;
   emotions?: string[];
@@ -203,6 +212,8 @@ export interface Catalog {
  * Returns null when the model has no options or the blob can't be
  * structurally decoded — callers fall back to whatever default
  * behaviour they had pre-schema.
+ * @deprecated Read `model.input_schema` (docs/input-schema.md); voices
+ * and emotions are in its `x-catalog`.
  */
 export function getOptionsSchema(model: Model): Schema | null {
   const opts = model.options;
@@ -215,32 +226,37 @@ export function getOptionsSchema(model: Model): Schema | null {
   return opts as unknown as Schema;
 }
 
+const prop = (model: Model, name: string): PropertySchema | false | undefined =>
+  model.input_schema?.properties?.[name];
+
 /**
- * True iff the model declares an Inputs entry for `name` with
- * presence != "forbidden". Use for "should I show this UI chip"
- * decisions.
+ * True iff the model takes the request field `name` (listed and not
+ * forbidden). Use for "should I show this UI chip" decisions.
  */
 export function acceptsField(model: Model, name: string): boolean {
-  const schema = getOptionsSchema(model);
-  const f = schema?.inputs?.[name];
+  if (model.input_schema) return !!prop(model, name);
+  const f = getOptionsSchema(model)?.inputs?.[name];
   if (!f) return false;
   return f.presence !== "forbidden";
 }
 
 /**
- * True iff the schema marks `name` as presence: "required". Use for
- * red-star UI marks and submit-button gating.
+ * True iff the model requires `name`. Use for red-star UI marks and
+ * submit-button gating.
  */
 export function requiresField(model: Model, name: string): boolean {
-  const schema = getOptionsSchema(model);
-  return schema?.inputs?.[name]?.presence === "required";
+  if (model.input_schema) return (model.input_schema.required ?? []).includes(name);
+  return getOptionsSchema(model)?.inputs?.[name]?.presence === "required";
 }
 
 /**
- * Discrete enum for the named field, or null if no enum constraint.
+ * The values `name` may take (its `enum`), or null if it has none.
  * Use to populate dropdown options on the client.
  */
 export function allowedValuesFor(model: Model, name: string): unknown[] | null {
-  const schema = getOptionsSchema(model);
-  return schema?.inputs?.[name]?.enum ?? null;
+  if (model.input_schema) {
+    const p = prop(model, name);
+    return (p && p.enum) || null;
+  }
+  return getOptionsSchema(model)?.inputs?.[name]?.enum ?? null;
 }

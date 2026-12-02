@@ -49,23 +49,30 @@ __export(src_exports, {
   audioPart: () => audioPart,
   base64ToBytes: () => base64ToBytes2,
   bytesToBase64: () => bytesToBase64,
+  citation: () => citation,
   decodeHandoff: () => decodeHandoff,
   decodeMediaUrl: () => decodeMediaUrl,
   defaultModel: () => defaultModel,
   defaultVoice: () => defaultVoice,
   encodeHandoff: () => encodeHandoff,
   encodeImageUrl: () => encodeImageUrl,
+  fillOrder: () => fillOrder,
   float32FromPCM16: () => float32FromPCM16,
   getOptionsSchema: () => getOptionsSchema,
   hasCapabilityTag: () => hasCapabilityTag,
   imagePart: () => imagePart,
+  inputModes: () => inputModes,
   installIndexedDBHook: () => installIndexedDBHook,
   isAppOrigin: () => isAppOrigin,
   isFilesURL: () => isFilesURL,
+  mediaSlots: () => mediaSlots,
   newRequestId: () => newRequestId,
   parseHandoffPayload: () => parseHandoffPayload,
   parseJSONLoose: () => parseJSONLoose,
   pcm16FromFloat32: () => pcm16FromFloat32,
+  pickMode: () => pickMode,
+  placeMedia: () => placeMedia,
+  placedFields: () => placedFields,
   reasoningEffort: () => reasoningEffort,
   requiresField: () => requiresField,
   supportsInstructText: () => supportsInstructText,
@@ -994,8 +1001,9 @@ async function* parseSSE(body, signal) {
 
 // src/models.ts
 var reasoningEffort = (model) => {
+  const prop2 = model.input_schema?.properties?.reasoning_effort;
   const inputs = model.options?.inputs;
-  const field = inputs?.reasoning_effort;
+  const field = model.input_schema ? prop2 || void 0 : inputs?.reasoning_effort;
   if (!field) return null;
   const levels = (field.enum ?? []).filter((v) => typeof v === "string");
   const def = typeof field.default === "string" ? field.default : void 0;
@@ -4665,8 +4673,8 @@ function mountActivityBadge(opts) {
       popover.style.left = "";
       popover.style.right = "";
       for (const decl of currentPopoverCss.split(";")) {
-        const [prop, val] = decl.split(":");
-        if (prop && val) popover.style.setProperty(prop.trim(), val.trim());
+        const [prop2, val] = decl.split(":");
+        if (prop2 && val) popover.style.setProperty(prop2.trim(), val.trim());
       }
     }
   };
@@ -6702,7 +6710,7 @@ var SyncEngine = class {
     const run = this.enqueue(async () => {
       const userId = this.deps.userId();
       if (!userId || this.paused || this.disposed) return;
-      const check = this.checker(userId);
+      const check2 = this.checker(userId);
       const before = this.state;
       this.setState({ state: "syncing" });
       try {
@@ -6711,7 +6719,7 @@ var SyncEngine = class {
         await this.recoverWal();
         await this.ensureOwner(userId);
         const errors = [];
-        await this.pullDbs(name, check, errors);
+        await this.pullDbs(name, check2, errors);
         if (errors.length) throw errors[0];
       } finally {
         if (this.state.state === "syncing") {
@@ -7140,7 +7148,7 @@ var SyncEngine = class {
       this.setState({ state: "off" });
       return;
     }
-    const check = this.checker(userId);
+    const check2 = this.checker(userId);
     this.setState({ state: "syncing" });
     this.moved = false;
     this.adoptedAny = false;
@@ -7156,10 +7164,10 @@ var SyncEngine = class {
       await this.recoverWal();
       await this.ensureOwner(userId);
       const compared = this.schemas.size > 0;
-      await this.pullDbs(null, check, errors).catch(keep);
-      await this.push(userId, check).catch(keep);
-      await this.adoptScan(check).catch(keep);
-      if (this.adoptedAny) await this.push(userId, check).catch(keep);
+      await this.pullDbs(null, check2, errors).catch(keep);
+      await this.push(userId, check2).catch(keep);
+      await this.adoptScan(check2).catch(keep);
+      if (this.adoptedAny) await this.push(userId, check2).catch(keep);
       await this.refreshPending();
       if (errors.length) throw errors[0];
       this.backoffMs = 0;
@@ -7191,7 +7199,7 @@ var SyncEngine = class {
     return { shard: emptyShard() };
   }
   // ── Push ─────────────────────────────────────────────────────────
-  async push(userId, check) {
+  async push(userId, check2) {
     const all = await this.log.pending();
     const wall = this.clock.wall();
     const stale = all.filter((op) => op.owner != null && op.owner !== userId && wall - op.ts > OTHER_OWNER_TTL_MS);
@@ -7208,7 +7216,7 @@ var SyncEngine = class {
     const errors = [];
     for (const [db, ops] of byDb) {
       try {
-        await this.pushDb(db, ops, check);
+        await this.pushDb(db, ops, check2);
       } catch (e) {
         if (e instanceof UserChangedError) throw e;
         errors.push(e);
@@ -7216,7 +7224,7 @@ var SyncEngine = class {
     }
     if (errors.length) throw errors[0];
   }
-  async pushDb(db, ops, check) {
+  async pushDb(db, ops, check2) {
     const idsOf = (list) => list.map((op) => op.id).filter((id) => id !== void 0);
     const settling = new Set(idsOf(ops));
     const settle = async (ids) => {
@@ -7308,7 +7316,7 @@ var SyncEngine = class {
         for (const so of w.ops) part.o.push(so.changed ? [so.kid, so.rec, so.changed] : [so.kid, so.rec]);
       }
       const path = `${this.journalPrefix(db)}${id}.json`;
-      check();
+      check2();
       const r = await this.deps.remote.putJSON(path, j, { ifNoneMatch: true }, this.leaving ? { keepalive: true } : void 0);
       if (r.status !== "ok") throw new Error(`could not write ${path}`);
       this.journalCache.set(path, j);
@@ -7321,9 +7329,9 @@ var SyncEngine = class {
       writes.map(
         (w) => limit(async () => {
           const path = this.shardPath(db, w.store, w.n);
-          const res = await this.writeShard(path, w.cleared, w.ops, check);
+          const res = await this.writeShard(path, w.cleared, w.ops, check2);
           const own = new Map(w.ops.map((so) => [so.kid, so.rec]));
-          await this.applyWritten(db, w.store, w.n, res, settling, own, check);
+          await this.applyWritten(db, w.store, w.n, res, settling, own, check2);
           await settle(w.ids);
           const left = storeLeft.get(w.store) - 1;
           storeLeft.set(w.store, left);
@@ -7345,7 +7353,7 @@ var SyncEngine = class {
    *  try starts from the cached copy, or from nothing when the last
    *  listing showed no such shard — no read either way. Returns the
    *  shard as it now is, and its ETag (none when there is no file). */
-  async writeShard(path, clearedAt, ops, check) {
+  async writeShard(path, clearedAt, ops, check2) {
     for (let attempt = 0; attempt < 5; attempt++) {
       const cached = attempt === 0 ? this.shardCache.get(path) : void 0;
       const base = cached ? { shard: copyShard(cached.shard), etag: cached.etag } : attempt === 0 && this.knownAbsent(path) ? { shard: emptyShard() } : await this.readShard(path);
@@ -7360,7 +7368,7 @@ var SyncEngine = class {
         const rec = shard.r[kid];
         if (rec.d && now - rec.t > TOMBSTONE_TTL_MS) delete shard.r[kid];
       }
-      check?.();
+      check2?.();
       const t0 = Date.now();
       const r = await this.deps.remote.putJSON(path, shard, base.etag ? { ifMatch: base.etag } : { ifNoneMatch: true }, this.leaving ? { keepalive: true } : void 0);
       if (r.status === "ok") {
@@ -7378,7 +7386,7 @@ var SyncEngine = class {
    *  holds what this device pushed, merged with what others wrote (a
    *  field merge, a retried write after a 412, a clear). Apply it here,
    *  as a pull would. */
-  async applyWritten(db, store, n, res, settling, own, check) {
+  async applyWritten(db, store, n, res, settling, own, check2) {
     if (!this.schemas.get(db)?.has(store) || this.storeExcluded(db, store)) return;
     const path = this.shardPath(db, store, n);
     await this.applyDb(
@@ -7389,7 +7397,7 @@ var SyncEngine = class {
         settling,
         own: own ? /* @__PURE__ */ new Map([[store, own]]) : void 0
       },
-      check
+      check2
     );
   }
   cacheShard(path, etag, shard) {
@@ -7427,7 +7435,7 @@ var SyncEngine = class {
   /** Pull every database this device knows, or one. Per-database
    *  failures are collected, so one bad database does not stop the
    *  others. */
-  async pullDbs(only, check, errors) {
+  async pullDbs(only, check2, errors) {
     const dbs = only !== null ? [only] : [...this.schemas.keys()];
     if (dbs.length === 0) return;
     const P = this.options.prefix;
@@ -7459,7 +7467,7 @@ var SyncEngine = class {
     }
     for (const db of dbs) {
       try {
-        await this.pullDb(db, shardsByDb.get(db) ?? /* @__PURE__ */ new Map(), journalsByDb.get(db) ?? /* @__PURE__ */ new Map(), check);
+        await this.pullDb(db, shardsByDb.get(db) ?? /* @__PURE__ */ new Map(), journalsByDb.get(db) ?? /* @__PURE__ */ new Map(), check2);
         if (!this.pulled.has(db)) {
           this.pulled.add(db);
           await this.log.setMeta({ ["pulled:" + db]: 1 });
@@ -7470,7 +7478,7 @@ var SyncEngine = class {
       }
     }
   }
-  async pullDb(db, shardEntries, journalEntries, check) {
+  async pullDb(db, shardEntries, journalEntries, check2) {
     const schema = this.schemas.get(db);
     if (!schema) return;
     const lastSeen = await this.log.getMeta("seen:" + db);
@@ -7601,11 +7609,11 @@ var SyncEngine = class {
       else if (changed && this.clock.wall() - j.t > this.options.journalFoldAfterMs) toFold.push([p, j]);
     }
     if (views.size > 0) {
-      check();
-      await this.applyDb(db, { views, marks, seeds, whole: true, lastSeen }, check);
+      check2();
+      await this.applyDb(db, { views, marks, seeds, whole: true, lastSeen }, check2);
     }
     if (Object.keys(jvNow).length) await this.log.setMeta(jvNow);
-    for (const [p, j] of toFold) await this.foldJournal(db, p, j, check);
+    for (const [p, j] of toFold) await this.foldJournal(db, p, j, check2);
     const keepMs = this.options.journalKeepMs;
     const drop = {};
     for (const [k, at] of jv) {
@@ -7614,7 +7622,7 @@ var SyncEngine = class {
         drop[k] = void 0;
         this.journalCache.delete(p);
       } else if (Date.now() - at > keepMs) {
-        check();
+        check2();
         await this.deps.remote.remove(p);
         drop[k] = void 0;
         this.journalCache.delete(p);
@@ -7633,7 +7641,7 @@ var SyncEngine = class {
     }
     return out;
   }
-  async foldJournal(db, path, j, check) {
+  async foldJournal(db, path, j, check2) {
     const limit = limiter(PUSH_CONCURRENCY);
     const tasks = [];
     for (const [store, part] of Object.entries(j.s)) {
@@ -7641,8 +7649,8 @@ var SyncEngine = class {
         if (n >= this.options.shards) continue;
         tasks.push(
           limit(async () => {
-            const res = await this.writeShard(this.shardPath(db, store, n), part.c ?? 0, this.journalOps(part.o, n), check);
-            await this.applyWritten(db, store, n, res, void 0, void 0, check);
+            const res = await this.writeShard(this.shardPath(db, store, n), part.c ?? 0, this.journalOps(part.o, n), check2);
+            await this.applyWritten(db, store, n, res, void 0, void 0, check2);
           })
         );
       }
@@ -7660,7 +7668,7 @@ var SyncEngine = class {
    * push adds it, and an edit made elsewhere still wins. Records the
    * cloud has are left alone (the pull has applied the cloud's version).
    */
-  async adoptScan(check) {
+  async adoptScan(check2) {
     const done2 = new Set((await this.log.metaWithPrefix("adopted:")).keys());
     for (const db of this.openedHere) {
       const schema = this.schemas.get(db);
@@ -7670,7 +7678,7 @@ var SyncEngine = class {
         if (!done2.has(`adopted:${db}/${store}`) && !this.storeExcluded(db, store)) scan.add(store);
       }
       if (scan.size === 0) continue;
-      const complete = await this.applyDb(db, { views: /* @__PURE__ */ new Map(), marks: /* @__PURE__ */ new Map(), scan }, check);
+      const complete = await this.applyDb(db, { views: /* @__PURE__ */ new Map(), marks: /* @__PURE__ */ new Map(), scan }, check2);
       const flags = {};
       for (const store of complete) flags[`adopted:${db}/${store}`] = Date.now();
       if (Object.keys(flags).length) await this.log.setMeta(flags);
@@ -7720,7 +7728,7 @@ var SyncEngine = class {
    * unique index) is skipped and retried, never stalling the rest.
    * Returns the scanned stores whose scan was complete.
    */
-  async applyDb(db, input, check) {
+  async applyDb(db, input, check2) {
     const schema = this.schemas.get(db);
     const scanned = /* @__PURE__ */ new Set();
     if (!schema) return scanned;
@@ -7728,7 +7736,7 @@ var SyncEngine = class {
     for (const s of input.views.keys()) if (schema.has(s) && !this.storeExcluded(db, s)) stores.add(s);
     for (const s of input.scan ?? []) if (schema.has(s) && !this.storeExcluded(db, s)) stores.add(s);
     if (stores.size === 0) return scanned;
-    check();
+    check2();
     const h = await this.conn(db);
     if (!h) return scanned;
     const present = [...stores].filter((s) => h.objectStoreNames.contains(s));
@@ -7767,7 +7775,7 @@ var SyncEngine = class {
       const pending = (await this.pendingOps()).filter(
         (op) => op.db === db && (op.owner == null || op.owner === userId) && !(op.id !== void 0 && input.settling?.has(op.id))
       );
-      check();
+      check2();
       out = await this.applyTx(h, db, present, input, applied, decoded, pending, userId, dead, attempt < 5 ? seq0 : void 0);
     }
     const etagSet = /* @__PURE__ */ new Map();
@@ -8335,6 +8343,327 @@ var RunApps = class {
   }
 };
 
+// src/input_schema.ts
+var GENERATED = "generated from x-modes";
+var inputSchemaOf = (model) => {
+  const js = model?.input_schema;
+  return js && typeof js === "object" ? js : null;
+};
+var isEmpty = (v) => v === void 0 || v === null || v === "" || Array.isArray(v) && v.length === 0 || typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
+function checkInput(js, body, files) {
+  if (!js || typeof js !== "object") return [];
+  const b = {};
+  for (const [k, v] of Object.entries(body ?? {})) if (!isEmpty(v)) b[k] = v;
+  const out = [];
+  const props = js.properties ?? {};
+  for (const r of js.required ?? []) {
+    if (!(r in b)) out.push({ field: r, rule: "required", reason: "is required" });
+  }
+  for (const k of Object.keys(b).sort()) {
+    if (k in props) out.push(...check(props[k], b[k], k));
+  }
+  const rules = [...Array.isArray(js.allOf) ? js.allOf : []];
+  for (const kw of ["anyOf", "oneOf", "not", "if", "dependentRequired", "dependentSchemas"]) {
+    if (kw in js) rules.push(kw === "if" ? { if: js.if, then: js.then, else: js.else } : { [kw]: js[kw] });
+  }
+  for (const r of rules) {
+    if (!r || typeof r !== "object" || check(r, b, "").length === 0) continue;
+    const kw = ruleKeyword(r);
+    out.push({ field: ruleField(r), rule: kw, reason: r.description || `breaks a rule of this model (${kw})` });
+  }
+  for (const t of js["x-items-total"] ?? []) {
+    const fields = t.properties ?? [];
+    let n = 0;
+    for (const f of fields) {
+      const v = b[f];
+      if (Array.isArray(v)) n += v.length;
+      else if (v !== void 0) n++;
+    }
+    const list = fields.join(", ");
+    const at = fields[0] ?? "";
+    if (typeof t.max === "number" && n > t.max)
+      out.push({ field: at, rule: "x-items-total", reason: `at most ${t.max} items in total across ${list} (got ${n})` });
+    if (typeof t.min === "number" && n < t.min)
+      out.push({ field: at, rule: "x-items-total", reason: `at least ${t.min} items in total across ${list} (got ${n})` });
+  }
+  for (const pb of js["x-pixel-bounds"] ?? []) {
+    const v = b[pb.property];
+    const m = typeof v === "string" ? /^\s*(\d+(?:\.\d+)?)\s*[x*×]\s*(\d+(?:\.\d+)?)\s*$/i.exec(v) : null;
+    if (!m) continue;
+    const px = Number(m[1]) * Number(m[2]);
+    if (typeof pb.max === "number" && px > pb.max)
+      out.push({ field: pb.property, rule: "x-pixel-bounds", reason: `must be at most ${pb.max} pixels (width \xD7 height)` });
+    if (typeof pb.min === "number" && px < pb.min)
+      out.push({ field: pb.property, rule: "x-pixel-bounds", reason: `must be at least ${pb.min} pixels (width \xD7 height)` });
+  }
+  if (files) out.push(...checkLimits(props, b, files));
+  return out;
+}
+function checkLimits(props, b, files) {
+  const out = [];
+  for (const [k, p] of Object.entries(props)) {
+    const lim = p && p["x-limits"];
+    if (!lim || !(k in b)) continue;
+    const add = (reason) => out.push({ field: k, rule: "x-limits", reason });
+    let total = 0;
+    for (const url of [b[k]].flat()) {
+      const f = typeof url === "string" ? files[url] : void 0;
+      if (!f) continue;
+      if (typeof f.seconds === "number") {
+        total += f.seconds;
+        if (typeof lim.min_seconds === "number" && f.seconds < lim.min_seconds)
+          add(`each file must be at least ${lim.min_seconds} s long (got ${f.seconds} s)`);
+        if (typeof lim.max_seconds === "number" && f.seconds > lim.max_seconds)
+          add(`each file must be at most ${lim.max_seconds} s long (got ${f.seconds} s)`);
+      }
+      if (typeof f.bytes === "number" && typeof lim.max_bytes === "number" && f.bytes > lim.max_bytes)
+        add(`each file must be at most ${lim.max_bytes} bytes (got ${f.bytes})`);
+    }
+    if (typeof lim.total_max_seconds === "number" && total > lim.total_max_seconds)
+      add(`at most ${lim.total_max_seconds} s in total (got ${total} s)`);
+  }
+  return out;
+}
+function ruleKeyword(r) {
+  if (r.$comment === GENERATED) return "x-modes";
+  for (const k of ["dependentRequired", "dependentSchemas", "anyOf", "oneOf", "not", "if", "allOf", "required", "properties"]) {
+    if (k in r) return k;
+  }
+  return "allOf";
+}
+function ruleField(r) {
+  if (r.$comment === GENERATED) return "";
+  const firstKey = (o) => Object.keys(o ?? {}).sort()[0] ?? "";
+  const firstRequired = (o) => {
+    if (Array.isArray(o?.required) && o.required.length > 0) return o.required[0];
+    for (const a of Array.isArray(o?.anyOf) ? o.anyOf : []) {
+      if (Array.isArray(a?.required) && a.required.length > 0) return a.required[0];
+    }
+    return "";
+  };
+  if (r.dependentRequired) return firstKey(r.dependentRequired);
+  if (r.dependentSchemas) return firstKey(r.dependentSchemas);
+  if (r.anyOf) return firstRequired({ anyOf: r.anyOf });
+  if (r.not) return firstRequired(r.not);
+  if (r.if) return firstRequired(r.then) || firstKey(r.if?.properties);
+  return firstRequired(r);
+}
+function typeOK(t, v) {
+  if (Array.isArray(t)) return t.some((x) => typeOK(x, v));
+  switch (t) {
+    case "string":
+      return typeof v === "string";
+    case "number":
+      return typeof v === "number" && Number.isFinite(v);
+    case "integer":
+      return typeof v === "number" && Number.isInteger(v);
+    case "boolean":
+      return typeof v === "boolean";
+    case "array":
+      return Array.isArray(v);
+    case "object":
+      return !!v && typeof v === "object" && !Array.isArray(v);
+    case "null":
+      return v === null;
+  }
+  return true;
+}
+var TYPE_NAMES = {
+  integer: "a whole number",
+  number: "a number",
+  boolean: "true or false",
+  array: "a list",
+  object: "an object",
+  string: "a string"
+};
+var typeName = (t) => Array.isArray(t) ? t.map(typeName).join(" or ") : TYPE_NAMES[String(t)] ?? String(t);
+function equal(a, b) {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => equal(x, b[i]));
+  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => k in b && equal(a[k], b[k]));
+  }
+  return false;
+}
+var show = (v) => typeof v === "string" ? v : JSON.stringify(v);
+var patterns = /* @__PURE__ */ new Map();
+function pattern(p) {
+  if (!patterns.has(p)) {
+    try {
+      patterns.set(p, new RegExp(p, "u"));
+    } catch {
+      patterns.set(p, null);
+    }
+  }
+  return patterns.get(p) ?? null;
+}
+var join = (path, k) => path ? `${path}.${k}` : k;
+function check(schema, v, path) {
+  if (schema === false) return [{ field: path, rule: "false", reason: "is not accepted by this model" }];
+  if (!schema || typeof schema !== "object") return [];
+  const s = schema;
+  const out = [];
+  const add = (rule, reason) => out.push({ field: path, rule, reason });
+  if ("type" in s && !typeOK(s.type, v)) {
+    add("type", "must be " + typeName(s.type));
+    return out;
+  }
+  if (Array.isArray(s.enum) && !s.enum.some((e) => equal(e, v))) {
+    add("enum", "must be one of " + (s.enum.length > 12 ? "the listed values" : s.enum.map(show).join(", ")));
+  }
+  if ("const" in s && !equal(s.const, v)) add("const", "must be " + show(s.const));
+  if (typeof v === "number") {
+    if (typeof s.minimum === "number" && v < s.minimum) add("minimum", `must be at least ${s.minimum}`);
+    if (typeof s.maximum === "number" && v > s.maximum) add("maximum", `must be at most ${s.maximum}`);
+    if (typeof s.exclusiveMinimum === "number" && v <= s.exclusiveMinimum) add("exclusiveMinimum", `must be more than ${s.exclusiveMinimum}`);
+    if (typeof s.exclusiveMaximum === "number" && v >= s.exclusiveMaximum) add("exclusiveMaximum", `must be less than ${s.exclusiveMaximum}`);
+  } else if (typeof v === "string") {
+    const n = [...v].length;
+    if (typeof s.minLength === "number" && n < s.minLength) add("minLength", `must be at least ${s.minLength} characters`);
+    if (typeof s.maxLength === "number" && n > s.maxLength) add("maxLength", `must be at most ${s.maxLength} characters (got ${n})`);
+    if (typeof s.pattern === "string") {
+      const re = pattern(s.pattern);
+      if (re && !re.test(v)) add("pattern", "must match " + s.pattern);
+    }
+    if (s.format === "uri" && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\S+$/.test(v)) add("format", "must be a URL (https:// or data:)");
+  } else if (Array.isArray(v)) {
+    if (typeof s.minItems === "number" && v.length < s.minItems) add("minItems", `must have at least ${s.minItems} items`);
+    if (typeof s.maxItems === "number" && v.length > s.maxItems) add("maxItems", `must have at most ${s.maxItems} items (got ${v.length})`);
+    if (s.items !== void 0) v.forEach((it, i) => out.push(...check(s.items, it, `${path}[${i}]`)));
+  } else if (v && typeof v === "object") {
+    const o = v;
+    const props = s.properties ?? {};
+    for (const k of Object.keys(o).sort()) if (k in props) out.push(...check(props[k], o[k], join(path, k)));
+    for (const r of Array.isArray(s.required) ? s.required : []) {
+      if (!(r in o)) out.push({ field: join(path, r), rule: "required", reason: "is required" });
+    }
+    for (const [w, then] of Object.entries(s.dependentRequired ?? {})) {
+      if (!(w in o)) continue;
+      for (const t of then) {
+        if (!(t in o)) out.push({ field: join(path, w), rule: "dependentRequired", reason: `${w} needs ${t}` });
+      }
+    }
+    for (const [w, sub] of Object.entries(s.dependentSchemas ?? {})) {
+      if (w in o && check(sub, v, path).length > 0)
+        out.push({ field: join(path, w), rule: "dependentSchemas", reason: `${w} needs more inputs` });
+    }
+  }
+  for (const sub of Array.isArray(s.allOf) ? s.allOf : []) out.push(...check(sub, v, path));
+  if (Array.isArray(s.anyOf) && s.anyOf.length > 0 && !s.anyOf.some((sub) => check(sub, v, path).length === 0)) {
+    add("anyOf", s.description || "matches none of the allowed forms");
+  }
+  if (Array.isArray(s.oneOf) && s.oneOf.length > 0 && s.oneOf.filter((sub) => check(sub, v, path).length === 0).length !== 1) {
+    add("oneOf", s.description || "must match exactly one of the allowed forms");
+  }
+  if ("not" in s && check(s.not, v, path).length === 0) add("not", s.description || "is not allowed in this combination");
+  if ("if" in s) {
+    const branch = check(s.if, v, path).length === 0 ? s.then : s.else;
+    if (branch !== void 0) {
+      const ps = check(branch, v, path);
+      if (ps.length > 0) {
+        if (s.description) add("if", s.description);
+        else out.push(...ps);
+      }
+    }
+  }
+  return out;
+}
+var KINDS = ["image", "video", "audio"];
+var RANK = { source: 0, motion: 1, first_frame: 2, last_frame: 3, reference: 4 };
+var isModel = (m) => !!m && typeof m === "object" && typeof m.id === "string" && "capability" in m;
+var schemaOf = (m) => isModel(m) ? inputSchemaOf(m) : m && typeof m === "object" ? m : null;
+function mediaSlots(model) {
+  const js = schemaOf(model);
+  const required = new Set(js?.required ?? []);
+  const out = [];
+  Object.entries(js?.properties ?? {}).forEach(([property, p], i) => {
+    if (!p || typeof p !== "object" || !KINDS.includes(p["x-media"])) return;
+    const many = p.type === "array";
+    out.push({
+      property,
+      media: p["x-media"],
+      ...p["x-role"] && { role: p["x-role"] },
+      many,
+      max: many ? typeof p.maxItems === "number" ? p.maxItems : Infinity : 1,
+      required: required.has(property),
+      ...Array.isArray(p["x-accept"]) && { accept: p["x-accept"] },
+      ...p["x-limits"] && { limits: p["x-limits"] },
+      ...p["x-cite"] && { cite: p["x-cite"] },
+      order: typeof p["x-ui"]?.order === "number" ? p["x-ui"].order : 1e6 + i
+    });
+  });
+  return out.sort((a, b) => a.order - b.order);
+}
+function inputModes(model) {
+  const js = schemaOf(model);
+  const slots = mediaSlots(js);
+  const totalsFor = (s) => (js?.["x-items-total"] ?? []).filter((t) => t.properties?.some((p) => s.some((x) => x.property === p)));
+  const xm = js?.["x-modes"];
+  if (!xm || !Array.isArray(xm.options) || xm.options.length === 0) {
+    const all = { name: "", slots, totals: totalsFor(slots) };
+    return { modes: [all], default: all };
+  }
+  const grouped = new Set(xm.options.flatMap((o) => o.properties ?? []));
+  const modes = xm.options.map((o) => {
+    const own = slots.filter((s) => !grouped.has(s.property) || (o.properties ?? []).includes(s.property));
+    return { name: o.name, ...o.title && { title: o.title }, slots: own, totals: totalsFor(own) };
+  });
+  return {
+    name: xm.name,
+    ...xm.title && { title: xm.title },
+    modes,
+    default: modes.find((m) => m.name === xm.default) ?? modes[0]
+  };
+}
+var isFrame = (s) => s.role === "first_frame" || s.role === "last_frame";
+function fillOrder(mode, media) {
+  const mine = mode.slots.filter((s) => s.media === media);
+  const refArray = mine.some((s) => s.many && s.role === "reference");
+  return mine.filter((s) => !(refArray && isFrame(s))).sort(
+    (a, b) => Number(a.many) - Number(b.many) || (RANK[a.role ?? ""] ?? 5) - (RANK[b.role ?? ""] ?? 5) || a.order - b.order
+  );
+}
+function placeMedia(mode, counts) {
+  const placed = [];
+  const left = { image: 0, video: 0, audio: 0 };
+  const room = mode.totals.map((t) => typeof t.max === "number" ? t.max : Infinity);
+  for (const media of KINDS) {
+    const total = counts[media] ?? 0;
+    let next = 0;
+    for (const slot of fillOrder(mode, media)) {
+      const caps = mode.totals.map((t, i) => t.properties.includes(slot.property) ? i : -1).filter((i) => i >= 0);
+      const take = Math.min(slot.max, total - next, ...caps.map((i) => room[i]));
+      if (take <= 0) continue;
+      placed.push({ slot, items: Array.from({ length: take }, (_, i) => next + i) });
+      for (const i of caps) room[i] -= take;
+      next += take;
+    }
+    left[media] = total - next;
+  }
+  return { placed, left };
+}
+var fits = (mode, counts) => {
+  const { left } = placeMedia(mode, counts);
+  return left.image + left.video + left.audio === 0;
+};
+function pickMode(model, counts = {}, want) {
+  const { modes, default: def } = inputModes(model);
+  const asked = want !== void 0 && modes.find((m) => m.name === want);
+  if (asked) return asked;
+  if (fits(def, counts)) return def;
+  return modes.find((m) => fits(m, counts)) ?? def;
+}
+function placedFields(placement, urls) {
+  const out = {};
+  for (const { slot, items } of placement.placed) {
+    const list = items.map((i) => urls[slot.media]?.[i]).filter((u) => typeof u === "string");
+    if (list.length > 0) out[slot.property] = slot.many ? list : list[0];
+  }
+  return out;
+}
+var citation = (slot, index) => slot.cite ? slot.cite.template.replace("{n}", String(index + (slot.cite.base ?? 0))) : null;
+
 // src/model_options.ts
 function normalizeGroups(g) {
   if (!g) return [];
@@ -8347,30 +8676,45 @@ function getOptionsSchema(model) {
   if (!opts || typeof opts !== "object") return null;
   return opts;
 }
+var prop = (model, name) => model.input_schema?.properties?.[name];
 function acceptsField(model, name) {
-  const schema = getOptionsSchema(model);
-  const f = schema?.inputs?.[name];
+  if (model.input_schema) return !!prop(model, name);
+  const f = getOptionsSchema(model)?.inputs?.[name];
   if (!f) return false;
   return f.presence !== "forbidden";
 }
 function requiresField(model, name) {
-  const schema = getOptionsSchema(model);
-  return schema?.inputs?.[name]?.presence === "required";
+  if (model.input_schema) return (model.input_schema.required ?? []).includes(name);
+  return getOptionsSchema(model)?.inputs?.[name]?.presence === "required";
 }
 function allowedValuesFor(model, name) {
-  const schema = getOptionsSchema(model);
-  return schema?.inputs?.[name]?.enum ?? null;
+  if (model.input_schema) {
+    const p = prop(model, name);
+    return p && p.enum || null;
+  }
+  return getOptionsSchema(model)?.inputs?.[name]?.enum ?? null;
 }
 
 // src/validate.ts
-function validateRequest(schema, req2 = {}) {
+function validateRequest(schema, req2 = {}, opts = {}) {
+  if (!schema || typeof schema !== "object") return [];
+  if (isModel(schema)) {
+    const js = schema.input_schema;
+    if (js && typeof js === "object") return checkInput(js, req2, opts.files);
+    return validateLegacy(getOptionsSchema(schema), req2);
+  }
+  const legacy = ("inputs" in schema || "constraints" in schema || "catalog" in schema) && !("properties" in schema || "$schema" in schema || "allOf" in schema);
+  if (legacy) return validateLegacy(schema, req2);
+  return checkInput(schema, req2, opts.files);
+}
+function validateLegacy(schema, req2) {
   if (!schema) return [];
   const errors = [];
   if (schema.inputs) {
     for (const [name, field] of Object.entries(schema.inputs)) {
       const set = name in req2;
       const val = req2[name];
-      if (set && !isEmpty(val)) {
+      if (set && !isEmpty2(val)) {
         errors.push(...validateFieldValue(name, field, val));
       } else if (set && field.min_items !== void 0) {
         if (Array.isArray(val) && val.length < field.min_items) {
@@ -8463,7 +8807,7 @@ function validateObject(pathPrefix, fields, obj) {
     const childPath = `${pathPrefix}.${innerName}`;
     const val = obj[innerName];
     const set = innerName in obj;
-    if (set && !isEmpty(val)) {
+    if (set && !isEmpty2(val)) {
       errors.push(...validateFieldValue(childPath, innerField, val));
     }
     errors.push(...validatePresence(childPath, innerField, val, set));
@@ -8472,10 +8816,10 @@ function validateObject(pathPrefix, fields, obj) {
 }
 function validatePresence(name, field, val, set) {
   const presence = field.presence ?? "optional";
-  if (presence === "required" && (!set || isEmpty(val))) {
+  if (presence === "required" && (!set || isEmpty2(val))) {
     return [{ field: name, reason: "required" }];
   }
-  if (presence === "forbidden" && set && !isEmpty(val)) {
+  if (presence === "forbidden" && set && !isEmpty2(val)) {
     return [{ field: name, reason: "must not be set for this model" }];
   }
   return [];
@@ -8484,7 +8828,7 @@ function validateConstraint(c, req2) {
   switch (c.kind) {
     case "any_of_required": {
       const fields = c.fields ?? [];
-      const anySet = fields.some((f) => f in req2 && !isEmpty(req2[f]));
+      const anySet = fields.some((f) => f in req2 && !isEmpty2(req2[f]));
       if (anySet) return [];
       return [
         {
@@ -8495,7 +8839,7 @@ function validateConstraint(c, req2) {
     }
     case "mutually_exclusive": {
       const fields = c.fields ?? [];
-      const setFields = fields.filter((f) => f in req2 && !isEmpty(req2[f]));
+      const setFields = fields.filter((f) => f in req2 && !isEmpty2(req2[f]));
       if (setFields.length > 1) {
         return [
           {
@@ -8511,7 +8855,7 @@ function validateConstraint(c, req2) {
       const activeGroups = [];
       const activeFields = [];
       for (const g of groups) {
-        const setHere = g.fields.filter((f) => f in req2 && !isEmpty(req2[f]));
+        const setHere = g.fields.filter((f) => f in req2 && !isEmpty2(req2[f]));
         if (setHere.length > 0) {
           activeGroups.push(g);
           activeFields.push(...setHere);
@@ -8531,10 +8875,10 @@ function validateConstraint(c, req2) {
     case "requires_all": {
       const whenName = c.when;
       if (!whenName) return [];
-      const whenSet = whenName in req2 && !isEmpty(req2[whenName]);
+      const whenSet = whenName in req2 && !isEmpty2(req2[whenName]);
       if (!whenSet) return [];
       const missing = (c.then ?? []).filter(
-        (f) => !(f in req2) || isEmpty(req2[f])
+        (f) => !(f in req2) || isEmpty2(req2[f])
       );
       if (missing.length === 0) return [];
       return [
@@ -8547,11 +8891,11 @@ function validateConstraint(c, req2) {
     case "requires_any": {
       const whenName = c.when;
       if (!whenName) return [];
-      const whenSet = whenName in req2 && !isEmpty(req2[whenName]);
+      const whenSet = whenName in req2 && !isEmpty2(req2[whenName]);
       if (!whenSet) return [];
       const then = c.then ?? [];
       if (then.length === 0) return [];
-      if (then.some((f) => f in req2 && !isEmpty(req2[f]))) return [];
+      if (then.some((f) => f in req2 && !isEmpty2(req2[f]))) return [];
       return [
         {
           field: then.join("/"),
@@ -8564,8 +8908,8 @@ function validateConstraint(c, req2) {
       let n = 0;
       for (const f of fields) {
         const v = req2[f];
-        if (Array.isArray(v)) n += v.filter((x) => !isEmpty(x)).length;
-        else if (f in req2 && !isEmpty(v)) n += 1;
+        if (Array.isArray(v)) n += v.filter((x) => !isEmpty2(x)).length;
+        else if (f in req2 && !isEmpty2(v)) n += 1;
       }
       const label = fields.join(", ");
       const errs = [];
@@ -8640,7 +8984,7 @@ function numberValue(val) {
 function isURLLike(s) {
   return s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:");
 }
-function isEmpty(val) {
+function isEmpty2(val) {
   if (val === void 0 || val === null) return true;
   if (typeof val === "string") return val === "";
   if (Array.isArray(val)) return val.length === 0;

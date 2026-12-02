@@ -104,7 +104,7 @@ Rules the gateway generates from its constraints use only these shapes, so a cli
 
 ## 6. Placing media files
 
-For a client that takes "some images, videos and audio" and must put them in the right fields (what `mediaSlots`, `inputModes` and `placeMedia` in the SDK do):
+For a client that takes "some images, videos and audio" and must put them in the right fields (what `mediaSlots`, `inputModes`, `pickMode` and `placeMedia` in the SDK do; `placedFields` turns the result into request fields):
 
 1. **Slots.** Every property with `x-media` is a slot: `{ property, media, role, accept, max, limits, cite }`, where `max` is `maxItems` for an array (unbounded when absent) and 1 otherwise. Its place is `x-ui.order`.
 2. **Modes.** With `x-modes`, each option is a mode holding its own slots plus every slot in no option. Without `x-modes` there is one mode with every slot.
@@ -220,7 +220,7 @@ Top level:
 |---|---|
 | 2026-12-03 | This spec, draft 1. |
 | Gateway release, early December 2026 | `/v1/models` gains `input_schema`; `options` stays, generated from the same source, so both always agree. Server validation log-only. |
-| SDK 0.23 | `Model.input_schema`; `validateRequest` checks against it (section 7); `mediaSlots`, `inputModes`, `placeMedia`; `getOptionsSchema` and the `options` types deprecated. |
+| SDK 0.23 | `Model.input_schema`; `validateRequest` checks against it (section 7); `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`; `getOptionsSchema` and the `options` types deprecated. |
 | From 2027-01-15, announced at least 14 days ahead | Server validation enforced. |
 | No earlier than 2027-03-01, announced at least 30 days ahead, once the known apps reading `options.inputs` / `options.constraints` have moved | `options.inputs`, `options.constraints` and `options.catalog` leave `/v1/models`; the SDK's deprecated `options` API goes in the next major version. |
 

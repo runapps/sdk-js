@@ -1,17 +1,43 @@
-// Generic validator for the gateway's options schema. Mirrors
-// /Users/zero/repos/sdk-go/validate.go — three-pass algorithm,
-// same field/constraint vocabulary, same parse logic.
-import { normalizeGroups } from "./model_options.js";
+// Request checks. A model's `input_schema` (JSON Schema 2020-12, see
+// docs/input-schema.md) is checked by input_schema.ts; the legacy
+// `options` schema (inputs / constraints), deprecated, by the three-pass
+// validator below, a mirror of sdk-go's validate.go.
+import { getOptionsSchema, normalizeGroups } from "./model_options.js";
+import { checkInput, isModel } from "./input_schema.js";
 /**
- * Three-pass validator: per-field type/enum/bounds → per-field
- * presence → cross-field constraints. Unknown fields in `req`
- * (vendor passthroughs) are silently ignored — the gateway still
- * validates them server-side if it cares.
+ * Every problem with a request body, at once, for a form to show; empty
+ * when it passes. Pass the model: its `input_schema` is checked (the
+ * standard keywords, the cross-field rules with their `description` as
+ * the reason, `x-items-total`, `x-pixel-bounds`, and `x-limits` for the
+ * files `opts.files` describes). Keys with an empty value (`""`, `[]`,
+ * `{}`, `null`) count as not given; keys the schema doesn't list are not
+ * checked.
  *
- * Returns an empty array on success, or a flat list of all
- * validation failures so the UI can surface them at once.
+ * An `input_schema` object may be passed instead of the model. The legacy
+ * `options` schema (`{inputs, constraints}`, or a model publishing no
+ * `input_schema`) is still checked the old way; that form is deprecated.
+ *
+ * ```ts
+ * const problems = validateRequest(model, { prompt, last_frame_url });
+ * // [{ field: "last_frame_url", rule: "dependentRequired", reason: "last_frame_url needs first_frame_url" }]
+ * ```
  */
-export function validateRequest(schema, req = {}) {
+export function validateRequest(schema, req = {}, opts = {}) {
+    if (!schema || typeof schema !== "object")
+        return [];
+    if (isModel(schema)) {
+        const js = schema.input_schema;
+        if (js && typeof js === "object")
+            return checkInput(js, req, opts.files);
+        return validateLegacy(getOptionsSchema(schema), req);
+    }
+    const legacy = ("inputs" in schema || "constraints" in schema || "catalog" in schema) &&
+        !("properties" in schema || "$schema" in schema || "allOf" in schema);
+    if (legacy)
+        return validateLegacy(schema, req);
+    return checkInput(schema, req, opts.files);
+}
+function validateLegacy(schema, req) {
     if (!schema)
         return [];
     const errors = [];
