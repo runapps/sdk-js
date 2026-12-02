@@ -249,6 +249,28 @@ test("requires_any — when set, at least one of then", () => {
   );
 });
 
+test("items_total — count across fields within [min, max]", () => {
+  const s = newSchema(
+    {
+      first_frame_url: { type: "url", presence: "optional" },
+      reference_image_urls: { type: "url[]", presence: "optional" },
+      reference_video_urls: { type: "url[]", presence: "optional" },
+    },
+    {
+      kind: "items_total",
+      fields: ["reference_image_urls", "reference_video_urls"],
+      min: 1,
+      max: 5,
+    },
+  );
+  const u = (n) => Array.from({ length: n }, (_, i) => "https://x/" + i);
+  assert.notEqual(validateRequest(s, {}).length, 0);
+  assert.notEqual(validateRequest(s, { first_frame_url: "https://x/f" }).length, 0);
+  assert.equal(validateRequest(s, { reference_image_urls: u(1) }).length, 0);
+  assert.equal(validateRequest(s, { reference_image_urls: u(2), reference_video_urls: u(3) }).length, 0);
+  assert.notEqual(validateRequest(s, { reference_image_urls: u(4), reference_video_urls: u(2) }).length, 0);
+});
+
 test("pixel_bounds", () => {
   const s = newSchema(
     { size: { type: "string", presence: "optional" } },

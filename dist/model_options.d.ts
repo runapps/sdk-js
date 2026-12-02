@@ -25,8 +25,21 @@ export interface FieldSchema {
     /** Lower-bound counterpart of max_items. Applies to array types
      *  AND `repeatable` object groups. Nil = no minimum. */
     min_items?: number;
-    /** Semantic hint for media-input fields. */
-    role?: "source" | "reference" | "motion";
+    /**
+     * What the model does with a media input:
+     *   "first_frame" — the clip opens on this image
+     *   "last_frame"  — the clip ends on this image
+     *   "source"      — what gets processed (video to edit, portrait to
+     *                   animate, driving audio)
+     *   "motion"      — a video whose motion alone is used
+     *   "reference"   — 1..N guides (subjects, style, voices)
+     */
+    role?: "first_frame" | "last_frame" | "source" | "motion" | "reference";
+    /** Kind of file a media input takes. Set on every media field. */
+    media?: "image" | "video" | "audio";
+    /** MIME types taken (e.g. ["audio/mpeg"]) when narrower than the
+     *  usual formats for `media`; absent = the usual formats. */
+    accept?: string[];
     /** When present, this field is a structured sub-object. The wire
      *  value is `{<inner-name>: <value>, ...}` matching this inner
      *  schema; renderers recurse into it. With `repeatable: true` the
@@ -75,7 +88,7 @@ export interface FieldSchema {
      *   "card_label" (string) — title above a card_group; "{{i}}" is
      *                           substituted with the card index for
      *                           repeatable groups.
-     *   "show_when" ({field, equals})
+     *   "show_when" ({field, equals} or {field, in: [...]})
      *                         — purely-visual conditional: hide this
      *                           field unless a sibling's value matches.
      *                           Validator ignores it; server still
@@ -87,12 +100,13 @@ export interface FieldSchema {
         card_label?: string;
         show_when?: {
             field: string;
-            equals: unknown;
+            equals?: unknown;
+            in?: unknown[];
         };
         [k: string]: unknown;
     };
 }
-export type ConstraintKind = "any_of_required" | "mutually_exclusive" | "group_mutex" | "requires_all" | "requires_any" | "pixel_bounds";
+export type ConstraintKind = "any_of_required" | "mutually_exclusive" | "group_mutex" | "requires_all" | "requires_any" | "items_total" | "pixel_bounds";
 export interface Group {
     /** Stable id; also the value the discriminator field
      *  (`Constraint.name`) takes when this group is active. */
@@ -125,6 +139,9 @@ export interface Constraint {
      * should normalize via `normalizeGroups()` before reading.
      */
     groups?: Group[] | string[][];
+    /** On a named `group_mutex`: the group a client starts on when the
+     *  user hasn't picked one. Absent = the first group. */
+    default?: string;
     /**
      * Used by `requires_all` and `requires_any`: when this field is set,
      * every `then` field (`requires_all`) or at least one of them
@@ -132,6 +149,9 @@ export interface Constraint {
      */
     when?: string;
     then?: string[];
+    /** `items_total`: the item count across `fields` (each array entry
+     *  and each set single-value field counts 1) must be within
+     *  [min, max]. `pixel_bounds`: the pixel range. */
     min?: number;
     max?: number;
 }

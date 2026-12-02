@@ -276,6 +276,25 @@ function validateConstraint(
       ];
     }
 
+    case "items_total": {
+      const fields = c.fields ?? [];
+      let n = 0;
+      for (const f of fields) {
+        const v = req[f];
+        if (Array.isArray(v)) n += v.filter((x) => !isEmpty(x)).length;
+        else if (f in req && !isEmpty(v)) n += 1;
+      }
+      const label = fields.join(", ");
+      const errs: ValidationError[] = [];
+      if (c.min !== undefined && n < c.min) {
+        errs.push({ field: fields.join("/"), reason: `at least ${c.min} in total across ${label} (got ${n})` });
+      }
+      if (c.max !== undefined && n > c.max) {
+        errs.push({ field: fields.join("/"), reason: `at most ${c.max} in total across ${label} (got ${n})` });
+      }
+      return errs;
+    }
+
     case "pixel_bounds": {
       const fieldName = c.fields?.[0];
       if (!fieldName) return [];
