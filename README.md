@@ -9,7 +9,7 @@ There are two ways to use it:
 
 Both use the base URL `https://www.runapps.ai` and the same OpenAI-compatible API under `/v1`.
 
-**Contents:** [Install](#install) · [Build an app](#build-an-app) · [Publish it](#publish-it) · [From your own code](#from-your-own-code) · [Chat](#chat) · [Agents](#agents) · [Files](#files) · [Models](#models) · [Image, audio, video, embeddings](#image-audio-video-embeddings) · [HTTP API](#http-api) · [Errors](#errors) · [Reference](#reference)
+**Contents:** [Install](#install) · [Build an app](#build-an-app) · [Publish it](#publish-it) · [From your own code](#from-your-own-code) · [Chat](#chat) · [Agents](#agents) · [Files](#files) · [Server functions](#server-functions) · [Models](#models) · [Image, audio, video, embeddings](#image-audio-video-embeddings) · [HTTP API](#http-api) · [Errors](#errors) · [Reference](#reference)
 
 ---
 
@@ -450,6 +450,135 @@ client.apps.onReceive(async (h) => {
 
 Each handoff reaches one tab at a time, even when your app is open in several. `client.apps.waiting()` lists what is waiting without taking it — check it at start to skip a start screen when the app was opened to receive files — and `client.apps.dismiss(id)` drops one.
 
+## Server functions
+
+A frontend cannot keep a secret, cannot be called by another service, and stops when the tab closes. For those cases an app can ship its own server code: JavaScript files in the bundle that the platform runs and never serves. There is nothing to host. A function gets the same client as a page, can call any outside API, and can be reached in three ways: by name from your page, as a URL on your app's address, and on a schedule.
+
+Server functions are being opened to creators in stages. The **Server functions** section of your app's publish page says whether your app has them, and shows everything below for the bundle you uploaded.
+
+**Declare them.** Put the code under `.private/server/` and list what it offers in `bundle.json` at the root of the zip:
+
+```json
+{
+  "server": {
+    "functions": ["score", { "name": "make", "max_cost": 5 }],
+    "routes": [
+      { "path": "/api/*", "fn": "api" },
+      { "path": "/p/:id", "fn": "page", "auth": "none" },
+      { "path": "/hook/stripe", "fn": "stripe", "auth": "none", "budget": 0.05 }
+    ],
+    "schedules": [{ "cron": "0 9 * * *", "fn": "daily" }],
+    "daily_budget": 5
+  }
+}
+```
+
+Every `fn` is a file name under `.private/server/` without `.js`; its default export is the handler. A file that is not listed can only be imported by the others.
+
+**Write one.** All three entries use the same kind of function:
+
+```js
+// .private/server/score.js
+import { rules } from "./lib/rules.js";
+
+export default async function (req, ctx) {
+  const reply = await ctx.client.chat.create({
+    prompt: { id: "score" },                                  // a private prompt, as from a page
+    messages: [{ role: "user", content: req.body.text }],
+  });
+  const rate = await fetch("https://api.example.com/rate", {
+    headers: { Authorization: "Bearer " + ctx.secrets.RATE_KEY },
+  }).then((r) => r.json());
+  await ctx.client.files.putString("scores/last.json", JSON.stringify({ rate }));
+  return { score: rules(reply.choices[0].message.content), rate };
+}
+```
+
+| `req` | |
+|---|---|
+| `body` | A call: the `data` the page passed. A route: the request body, parsed when it is JSON, else a string. A schedule: `{ cron, scheduled_at }`. Up to 256 KB. |
+| `rawBody` | A route's body as it arrived (a string). Verify a webhook signature against this, not against `body`. A body that is not text arrives as `bodyBase64`. |
+| `method`, `path`, `params`, `query`, `search`, `headers`, `ip` | A route's request. `params` holds the `:name` parts of the path. `Cookie` and `Authorization` are not passed on. |
+
+| `ctx` | |
+|---|---|
+| `client` | The SDK, already signed in as whoever this run is for (see the table below). |
+| `user` | `{ id, name }`, or `null` for an anonymous route request. |
+| `trigger` | `"call"`, `"route"` or `"schedule"`. |
+| `isCreator` | Whether the caller is the app's creator. |
+| `secrets` | The secrets you set on the publish page: `ctx.secrets.RATE_KEY`. |
+| `progress(value)` | Reports progress (any JSON value); the page's `onProgress` receives the latest. |
+
+`console.log` goes to the call's log, which only you see: on the publish page, and in your own calls (`onLogs`, and `logs` on a thrown error).
+
+**Call it from your page.**
+
+```ts
+const r = await client.server.call("score", { text });        // JSON in, JSON out
+
+// A long job. With a key, calling again after a reload attaches to the run
+// in progress instead of starting (and paying for) another.
+const film = await client.server.call("make", { idea }, {
+  key: "make:" + projectId,
+  onProgress: (p) => show(p),                                  // what the function passed to ctx.progress()
+});
+
+const calls = await client.server.running();                   // this user's running calls in this app
+await client.server.cancel(calls[0].id);
+```
+
+A call may run for up to two hours. `call` waits through that with short requests, so a video that takes forty minutes is still one `await`, in the function and in the page. A failed call throws `ServerFunctionError` with a `code`: `error` (the function threw; `message` is its message), `timeout`, `cancelled`, `limit_…`, `load` (the file does not load), `not_json`, or `call_lost` (the platform restarted the runner; decide whether to call again).
+
+**Routes** are URLs on your app's own address, matched in the order declared, before static files. `:name` matches one segment and a final `*` the rest. A route returns anything:
+
+```js
+return { ok: true };                                                        // JSON
+return new Response(html, { headers: { "Content-Type": "text/html" } });   // your own type; a string or a Uint8Array, up to 4 MB
+return fetch(url, { headers: { Range: req.headers.range } });              // passed through: the bytes never enter your function
+return Response.redirect(await ctx.client.files.url("out/film.mp4"), 302); // a large file: let the file host serve it
+```
+
+```ts
+const res = await client.server.fetch("/api/export?id=1");     // sends the user's token when the page has one
+const res2 = await client.server.fetch("/api/me", { auth: true });   // signs the user in first
+```
+
+Who the request is comes only from `Authorization: Bearer <the user's token for this app>`, which `client.server.fetch` sends. There are no cookies on an app's address, so another site cannot act as your user. `auth` is `"optional"` (the default: a request without a valid token is anonymous), `"required"` (401 without one) or `"none"` (always anonymous). A plain `<img src>`, `<a href>` or a webhook carries no token, so those routes are anonymous. Other sites may call a route only when it says `"cors": "*"`. A route answers within 60 seconds (30 when anonymous); use a call for longer work.
+
+A **webhook** is a route with `"auth": "none"`. Check the sender yourself with `req.rawBody`, the signature header and `crypto.subtle` (SHA-256 and HMAC are there).
+
+**Schedules** are cron expressions in UTC, at least five minutes apart, up to ten per app. A schedule runs once for the app, not once per user, and never because someone opened the app. To show its result to everyone, write it to your [public folder](#public-folder) and read it with `client.shared`. After five failures in a row a schedule is paused and you get an email; resume it on the publish page, or upload a new bundle.
+
+**Who pays.**
+
+| Entry | `ctx.client` acts as | Paid by |
+|---|---|---|
+| A call, or a route request with the user's token | That user | The user, exactly as if the page had made the same requests. Your creator fee applies. |
+| A schedule | You | You. No fee. |
+| An anonymous route request, route has a `budget` | You | You, up to `budget` dollars per request (at most $1). |
+| An anonymous route request, no `budget` | Nobody | Nothing that needs an account works: those requests fail with a 401. `client.shared` and outside `fetch` still work. |
+
+Running a function is free; only what it uses is charged (models, platform tools, file writes past the free allowance). A call may spend up to `max_cost` dollars (2 by default, 20 at most). Everything you pay for, schedules and anonymous routes together, stops at `daily_budget` dollars per UTC day (2 by default, 50 at most), so a stranger hammering a public route cannot spend more than that.
+
+**The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web`, `shared` and `assets`. Three things differ from a page:
+
+- **Media comes as links, not bytes.** An image, a speech clip or a finished video reaches the function as a link. Keep it with `client.files.putFromURL(path, link)`, or return `fetch(link)` from a route. Model results are temporary, and a link the platform gave a function means nothing once the call has ended.
+- **Waiting costs nothing.** `client.video.wait(id)` and the async image and audio calls are one `await`, however long they take.
+- **`chat.stream` arrives whole**, not token by token. To stream a model's reply to a page, return the request itself from a route: `return fetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }) })`.
+
+`fetch` with a path (`/v1/…`) is a platform request as the same identity. With a full URL it is an outside request; private network addresses are refused.
+
+**Secrets.** Keys for outside services go on the publish page, under Server functions → Secrets, and are read as `ctx.secrets.NAME`. They can be replaced or removed there but never read back, changing one needs no upload, and a secret's value is masked if it appears in a log. Up to 20 per app.
+
+**How it runs, and what that asks of your code.** A call is not a process that sleeps through its waits. Each time something it awaited arrives, the platform runs your handler again from the top and replays the results it already has, in the order they came. So:
+
+- **Take the same path every time.** The clock moves only when a result arrives (`Date.now()` is constant between two `await`s), and `Math.random()` and `crypto.randomUUID()` give the same sequence within a call. Do not branch on anything else.
+- **Keep computing short.** The engine is a small JavaScript interpreter, tens of times slower than a browser: fine for glue, parsing and scoring, not for heavy work. One stretch of computing between two `await`s may take a second, a call 60 seconds in all. Waiting does not count.
+- **Nothing lives between calls.** No globals carried over, no database. Keep state in files.
+- **ES modules only.** Import other files under `.private/server/` by relative path. There is no `require` and no npm; bundle a dependency into a file if you need it. `setTimeout` exists, `setInterval` does not. All server code together is at most 256 KB.
+
+**Trying it.** Server code runs from the uploaded bundle, so to try a change, upload the zip again; a draft or private app is enough. Your local dev page can call it (`new RunApps({ project: "<slug>" })`), and a personal key works too: `POST /v1/p/<slug>/fn/run/<name>` with `{"data": …}`, or a route with `curl -H "Authorization: Bearer rk_…" https://<slug>.runapps.dev/api/…`. The publish page lists what the bundle declares, what was left out and why, and the recent calls with their logs. An agent's `check_bundle` reports the same and also loads every handler file, so a syntax error or a missing import shows before a user meets it.
+
 ## Sync
 
 RunApps Sync keeps the data an app stores in IndexedDB on every device the user signs in on, with no code for it. The SDK observes the databases the app opens, pushes committed writes a few seconds later, pulls other devices' changes whenever the page is opened, focused or comes back online, and shows the state on the badge. It is **on by default** in an app on RunApps (browser sign-in mode) and off for personal keys and Node.
@@ -755,6 +884,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.tools` | `list`, `definitions`, `call`, `runCalls` |
 | `client.web` | `search`, `fetch` |
 | `client.shared` | `list`, `get`, `text`, `json`, `url`, `copy`, `canPublish`, `put`, `remove`, `of` |
+| `client.server` | `call` (options `key`, `onProgress`, `onLogs`), `running`, `cancel`, `fetch`, `url` |
 | `client.apps` | `receivers`, `send`, `onReceive` (→ `importTo`, `blob`, `fromApp`; option `confirm`), `waiting`, `dismiss`, `sendButton`, `offer`, `watchDownloads` |
 
 Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.auth`.
