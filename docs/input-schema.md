@@ -81,7 +81,7 @@ Schemas don't use `$ref`, `$defs`, `patternProperties` or `additionalProperties`
 | `order` | Sort key within the group; lower first. |
 | `widget` | `textarea`, `slider`, `radio`, `segmented` (pill row), `tile` (shape tiles, for `aspect_ratio`), `tabs` (a field whose value switches other fields, see `show_when`), `voice_picker`, `code`, `card_group` (an object or array of objects as cards), `audio` (upload, link or record), `boxes` (regions drawn on the frame, below). Unknown widgets fall back to the type's default control. |
 | `show_when` | `{ "field": "task", "equals": "extend" }` or `{ "field": "task", "in": ["generate", "cover"] }`: show this field only while the other field (or its `default`, when unset) has that value. Visual only; requirements are rules in `allOf`. |
-| `enum_labels` | `{ "m": "Male", "f": "Female" }`: labels for enum values. |
+| `enum_labels` | Labels for the `enum` values: a map, `{ "m": "Male", "f": "Female" }`, or a list in `enum` order. |
 | `card_label` | Title of each card of a `card_group`; `{{i}}` is the card's number. |
 | `max_boxes` | For `widget: "boxes"`: the most boxes the value may hold. |
 
