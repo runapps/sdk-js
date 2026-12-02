@@ -2,7 +2,7 @@
 
 Every model in `GET /v1/models` describes the request fields it takes as a **JSON Schema (draft 2020-12)** document in `input_schema`. It replaces the custom `options.inputs` / `options.constraints` / `options.catalog`, which stay in the output, generated from the same source, until they are retired (see [Timeline](#10-timeline)).
 
-Status: **draft 1, 2026-12-03.** Questions and corrections: open an issue on this repository.
+Status: **draft 2, 2026-12-03.** Questions and corrections: open an issue on this repository.
 
 Contents: [1 Where it is](#1-where-it-is) · [2 Conventions](#2-conventions) · [3 Standard keywords](#3-standard-keywords) · [4 Extensions](#4-extensions-x-) · [5 Cross-field rules](#5-cross-field-rules) · [6 Placing media files](#6-placing-media-files) · [7 Validation](#7-validation) · [8 Old → new](#8-old--new) · [9 Other `options` keys](#9-other-options-keys) · [10 Timeline](#10-timeline) · [11 Examples](#11-examples)
 
@@ -66,7 +66,7 @@ Schemas don't use `$ref`, `$defs`, `patternProperties` or `additionalProperties`
 | Keyword | Value | Meaning |
 |---|---|---|
 | `x-media` | `"image"` \| `"video"` \| `"audio"` | The field takes a media file (as URL). Set on **every** media field and only on those. |
-| `x-role` | `"first_frame"` \| `"last_frame"` \| `"source"` \| `"motion"` \| `"reference"` | What the model does with it. `first_frame` / `last_frame`: the video starts / ends on this image. `source`: the media the model works on (the video to edit, upscale or clean, the song to extend, the audio that drives the video). `motion`: a clip whose movement is copied. `reference`: subjects, style or voice to keep (usually an array). Set on video and image generation models, and wherever else it says something. |
+| `x-role` | `"first_frame"` \| `"last_frame"` \| `"source"` \| `"motion"` \| `"reference"` | What the model does with it. `first_frame` / `last_frame`: the video starts / ends on this image. `source`: the media the model works on (the video to edit, upscale or clean, the song to extend, the audio that drives the video). `motion`: a clip whose movement is copied. `reference`: subjects, style or voice to keep (usually an array). Set on video and image generation models, and wherever else it says something. The role states the meaning and doesn't follow from the field's name (Grok's `source_image_url` is a `first_frame`): never infer it from names. |
 | `x-accept` | `["audio/mpeg"]` | MIME types taken, when narrower than the usual ones for `x-media` (absent: the common formats of that media). |
 | `x-limits` | `{ "min_seconds": 2, "max_seconds": 20, "total_max_seconds": 15, "max_bytes": 2147483648 }` | Bounds on the files: `min_seconds` / `max_seconds` per clip, `total_max_seconds` for all clips of an array together, `max_bytes` per file. All keys optional. The gateway doesn't download files to check these; a client that knows a file's length checks them before sending. |
 | `x-cite` | `{ "template": "<IMAGE_{n}>", "base": 0 }` | How the prompt refers to the items of this (array) field: item *i* (0-based in the array) is written `template` with `{n}` replaced by *i* + `base`. Seedance's `{ "template": "image {n}", "base": 1 }` makes the second reference image `image 2`. Absent: the model has no positional citation. |
@@ -100,18 +100,24 @@ The root `allOf` holds every rule that involves more than one field. The shapes 
 | One mode at a time | generated from `x-modes`: `{ "$comment": "generated from x-modes", "anyOf": [ { "properties": { <every other option's fields>: false } }, ... ] }` | `Use one option's inputs at a time: keyframe (...) or reference (...)` |
 | Conditional | `{ "if": { "properties": { "task": { "const": "extend" } }, "required": ["task"] }, "then": { "required": ["continue_at"] } }` | `extend needs reference_audio_url and continue_at` |
 
-Any other standard rule may appear too; a validator that supports section 3 handles it.
+Rules the gateway generates from its constraints use only these shapes, so a client may recognise them and word its own message. Any other standard rule (a hand-written `if` / `then`, for one) may appear too: a validator that supports section 3 handles it, and its `description` is the message to show.
 
 ## 6. Placing media files
 
 For a client that takes "some images, videos and audio" and must put them in the right fields (what `mediaSlots`, `inputModes` and `placeMedia` in the SDK do):
 
-1. **Slots.** Every property with `x-media` is a slot: `{ property, media, role, accept, max: maxItems (arrays) or 1, limits, cite }`, ordered by `x-ui.order`.
-2. **Modes.** With `x-modes`, choose one option: its slots plus the slots in no option are usable, the others are not. Without `x-modes` every slot is usable.
-3. **Roles.** Fill `first_frame`, then `last_frame` with single images; `source` with the media being worked on; `reference` arrays with the rest, up to `maxItems` each.
-4. **Totals.** Respect `x-items-total` across the arrays it names.
-5. **Rules.** Check the result against the schema (e.g. `last_frame_url needs first_frame_url`, a reference audio needing a reference image or video).
-6. **Prompt.** When a field has `x-cite`, the prompt can name its items: `<IMAGE_0>` for Grok, `image 1` for Seedance.
+1. **Slots.** Every property with `x-media` is a slot: `{ property, media, role, accept, max, limits, cite }`, where `max` is `maxItems` for an array (unbounded when absent) and 1 otherwise. Its place is `x-ui.order`.
+2. **Modes.** With `x-modes`, each option is a mode holding its own slots plus every slot in no option. Without `x-modes` there is one mode with every slot.
+3. **Which mode.** The one the user chose. With no choice: `x-modes.default`, else the first option. If the media at hand doesn't fit that mode (step 4 leaves something over), use the first option it fits. Grok: one picture fits its default, the first frame; several go to the reference option.
+4. **Filling.** Each media kind separately, items in the order the user gave them:
+   - single-value slots first, by role `source` → `motion` → `first_frame` → `last_frame` (same role: by `x-ui.order`), one item each;
+   - then the arrays, same ordering, each up to its `max`, and the arrays named by an `x-items-total` up to its `max` together;
+   - **exception:** when the mode has a `reference` array of the same media, its `first_frame` / `last_frame` slots of that media aren't filled automatically, only when the user puts an item there explicitly. Aliyun Wan R2V's pictures therefore all go to `reference_image_urls`; Seedance's keyframe option, LTX and Hailuo 2.3 have no such array and fill their frames.
+5. **Left over.** An item that fits no slot is an error to report, never dropped silently.
+6. **Rules.** Check the result against the schema (e.g. `last_frame_url needs first_frame_url`, a reference audio needing a reference image or video).
+7. **Prompt.** When a field has `x-cite`, the prompt can name its items: `<IMAGE_0>` for Grok, `image 1` for Seedance.
+
+Every model with reference and keyframe options names `reference` as `x-modes.default`, so with no choice a client starts on the references; Grok has no default, and its first option, the first frame, is meant.
 
 ## 7. Validation
 
