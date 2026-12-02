@@ -562,9 +562,9 @@ Running a function is free; only what it uses is charged (models, platform tools
 
 **The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web`, `shared` and `assets`. Three things differ from a page:
 
-- **Media comes as links, not bytes.** An image, a speech clip or a finished video reaches the function as a link. Keep it with `client.files.putFromURL(path, link)`, or return `fetch(link)` from a route. Model results are temporary, and a link the platform gave a function means nothing once the call has ended.
+- **Media comes as links, not bytes.** An image (`data[0].url`), a speech clip (`result.url`; there is no `result.data` in a function) or a finished video (`video_url`) reaches the function as a link. Keep it with `client.files.putFromURL(path, link)`, or return `fetch(link)` from a route; `(await fetch(link)).arrayBuffer()` reads it when the function really needs the bytes (4 MB at most). Model results are temporary, and a link the platform gave a function means nothing once the call has ended.
 - **Waiting costs nothing.** `client.video.wait(id)` and the async image and audio calls are one `await`, however long they take.
-- **`chat.stream` arrives whole**, not token by token. To stream a model's reply to a page, return the request itself from a route: `return fetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }) })`.
+- **`chat.stream` arrives whole**, not token by token. To stream a model's reply to a page, return the request itself from a route: `return fetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }) })`. The page then gets each event as the model writes it.
 
 `fetch` with a path (`/v1/…`) is a platform request as the same identity. With a full URL it is an outside request; private network addresses are refused.
 

@@ -1395,6 +1395,34 @@ function sniffImageMime(b) {
 }
 
 // src/audio.ts
+var LINK_TYPES = {
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  flac: "audio/flac",
+  aac: "audio/aac",
+  m4a: "audio/mp4",
+  pcm: "audio/pcm",
+  webm: "audio/webm"
+};
+async function speechResult(audioURL, usage) {
+  if (/^(data:|https?:\/\/)/i.test(audioURL)) {
+    const { bytes, contentType } = await decodeMediaUrl(audioURL);
+    return { data: bytes, contentType, usage };
+  }
+  const ext = (/\.([a-z0-9]+)$/i.exec(audioURL)?.[1] ?? "").toLowerCase();
+  const res = { contentType: LINK_TYPES[ext] ?? "", usage, url: audioURL };
+  Object.defineProperty(res, "data", {
+    enumerable: false,
+    get() {
+      throw new Error(
+        "runapps: this speech result is a link (result.url), not bytes. Keep it with files.putFromURL(path, result.url), return fetch(result.url), or read it with (await fetch(result.url)).arrayBuffer()"
+      );
+    }
+  });
+  return res;
+}
 var AudioService = class {
   constructor(transport, events) {
     __publicField(this, "transport", transport);
@@ -1433,8 +1461,7 @@ var AudioService = class {
           buildSpeechBody(model, params),
           init
         );
-        const { bytes, contentType } = await decodeMediaUrl(raw.audio_url);
-        return { data: bytes, contentType, usage: raw.usage };
+        return speechResult(raw.audio_url, raw.usage);
       },
       (r) => ({ costUSD: r.usage?.total_cost })
     );
@@ -1538,12 +1565,7 @@ async function waitSpeechJob(transport, jobId, init) {
       if (!status.audio_url) {
         throw new Error("runapps: speech job succeeded but no audio_url returned");
       }
-      const { bytes, contentType } = await decodeMediaUrl(status.audio_url);
-      return {
-        data: bytes,
-        contentType,
-        usage: status.usage ?? { total_cost: 0 }
-      };
+      return speechResult(status.audio_url, status.usage ?? { total_cost: 0 });
     }
     if (status.status === "failed") {
       throw new Error(status.error || "runapps: speech job failed");

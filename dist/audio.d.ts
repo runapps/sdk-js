@@ -48,11 +48,16 @@ export interface SpeechParams {
     extra?: Record<string, unknown>;
 }
 export interface SpeechResponse {
-    /** Decoded audio bytes. */
+    /** Decoded audio bytes. Not there in a server function, where the clip
+     *  comes as a link (`url`): reading it throws and says so. */
     data: Uint8Array;
     /** MIME type reported by the gateway (e.g. "audio/mpeg"). */
     contentType: string;
     usage: Usage;
+    /** In a server function only: the clip as a link. Keep it with
+     *  `client.files.putFromURL(path, url)`, return `fetch(url)` from a
+     *  route, or read it with `(await fetch(url)).arrayBuffer()`. */
+    url?: string;
 }
 /** Same shape as image.ImageFileInput — kept independent so callers can import either. */
 export interface AudioFileInput {

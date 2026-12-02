@@ -65,11 +65,43 @@ export interface SpeechParams {
 }
 
 export interface SpeechResponse {
-  /** Decoded audio bytes. */
+  /** Decoded audio bytes. Not there in a server function, where the clip
+   *  comes as a link (`url`): reading it throws and says so. */
   data: Uint8Array;
   /** MIME type reported by the gateway (e.g. "audio/mpeg"). */
   contentType: string;
   usage: Usage;
+  /** In a server function only: the clip as a link. Keep it with
+   *  `client.files.putFromURL(path, url)`, return `fetch(url)` from a
+   *  route, or read it with `(await fetch(url)).arrayBuffer()`. */
+  url?: string;
+}
+
+const LINK_TYPES: Record<string, string> = {
+  mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
+  aac: "audio/aac", m4a: "audio/mp4", pcm: "audio/pcm", webm: "audio/webm",
+};
+
+/** Turns the gateway's `audio_url` into a SpeechResponse. A data: URI or
+ *  an http(s) URL is decoded into bytes. Anything else is a link the
+ *  platform handed over in place of the bytes (a server function gets
+ *  media that way): the result carries it as `url`, with no bytes. */
+async function speechResult(audioURL: string, usage: Usage): Promise<SpeechResponse> {
+  if (/^(data:|https?:\/\/)/i.test(audioURL)) {
+    const { bytes, contentType } = await decodeMediaUrl(audioURL);
+    return { data: bytes, contentType, usage };
+  }
+  const ext = (/\.([a-z0-9]+)$/i.exec(audioURL)?.[1] ?? "").toLowerCase();
+  const res = { contentType: LINK_TYPES[ext] ?? "", usage, url: audioURL } as SpeechResponse;
+  Object.defineProperty(res, "data", {
+    enumerable: false,
+    get() {
+      throw new Error(
+        "runapps: this speech result is a link (result.url), not bytes. Keep it with files.putFromURL(path, result.url), return fetch(result.url), or read it with (await fetch(result.url)).arrayBuffer()",
+      );
+    },
+  });
+  return res;
 }
 
 /* ------------------------------------------------------------------ */
@@ -165,8 +197,7 @@ export class AudioService {
           buildSpeechBody(model, params),
           init,
         );
-        const { bytes, contentType } = await decodeMediaUrl(raw.audio_url);
-        return { data: bytes, contentType, usage: raw.usage };
+        return speechResult(raw.audio_url, raw.usage);
       },
       (r) => ({ costUSD: r.usage?.total_cost }),
     );
@@ -315,12 +346,7 @@ async function waitSpeechJob(
       if (!status.audio_url) {
         throw new Error("runapps: speech job succeeded but no audio_url returned");
       }
-      const { bytes, contentType } = await decodeMediaUrl(status.audio_url);
-      return {
-        data: bytes,
-        contentType,
-        usage: status.usage ?? { total_cost: 0 },
-      };
+      return speechResult(status.audio_url, status.usage ?? { total_cost: 0 });
     }
     if (status.status === "failed") {
       throw new Error(status.error || "runapps: speech job failed");
