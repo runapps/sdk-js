@@ -8544,6 +8544,21 @@ function validateConstraint(c, req2) {
         }
       ];
     }
+    case "requires_any": {
+      const whenName = c.when;
+      if (!whenName) return [];
+      const whenSet = whenName in req2 && !isEmpty(req2[whenName]);
+      if (!whenSet) return [];
+      const then = c.then ?? [];
+      if (then.length === 0) return [];
+      if (then.some((f) => f in req2 && !isEmpty(req2[f]))) return [];
+      return [
+        {
+          field: then.join("/"),
+          reason: `at least one of ${then.join(", ")} is required when ${whenName} is set`
+        }
+      ];
+    }
     case "pixel_bounds": {
       const fieldName = c.fields?.[0];
       if (!fieldName) return [];

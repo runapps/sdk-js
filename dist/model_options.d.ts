@@ -92,7 +92,7 @@ export interface FieldSchema {
         [k: string]: unknown;
     };
 }
-export type ConstraintKind = "any_of_required" | "mutually_exclusive" | "group_mutex" | "requires_all" | "pixel_bounds";
+export type ConstraintKind = "any_of_required" | "mutually_exclusive" | "group_mutex" | "requires_all" | "requires_any" | "pixel_bounds";
 export interface Group {
     /** Stable id; also the value the discriminator field
      *  (`Constraint.name`) takes when this group is active. */
@@ -125,6 +125,11 @@ export interface Constraint {
      * should normalize via `normalizeGroups()` before reading.
      */
     groups?: Group[] | string[][];
+    /**
+     * Used by `requires_all` and `requires_any`: when this field is set,
+     * every `then` field (`requires_all`) or at least one of them
+     * (`requires_any`) must be set too.
+     */
     when?: string;
     then?: string[];
     min?: number;

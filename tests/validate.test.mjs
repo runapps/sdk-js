@@ -215,6 +215,40 @@ test("requires_all — when set without then fails", () => {
   );
 });
 
+test("requires_any — when set, at least one of then", () => {
+  const s = newSchema(
+    {
+      reference_image_urls: { type: "url[]", presence: "optional" },
+      reference_video_urls: { type: "url[]", presence: "optional" },
+      reference_audio_urls: { type: "url[]", presence: "optional" },
+    },
+    {
+      kind: "requires_any",
+      when: "reference_audio_urls",
+      then: ["reference_image_urls", "reference_video_urls"],
+    },
+  );
+  const audio = ["https://x/a.mp3"];
+  // Inactive: nothing set, or an empty audio list.
+  assert.equal(validateRequest(s, {}).length, 0);
+  assert.equal(validateRequest(s, { reference_audio_urls: [] }).length, 0);
+  // Audio alone, or with an empty image list → fail.
+  assert.notEqual(validateRequest(s, { reference_audio_urls: audio }).length, 0);
+  assert.notEqual(
+    validateRequest(s, { reference_audio_urls: audio, reference_image_urls: [] }).length,
+    0,
+  );
+  // Audio with an image, or with a video → pass.
+  assert.equal(
+    validateRequest(s, { reference_audio_urls: audio, reference_image_urls: ["https://x/i.png"] }).length,
+    0,
+  );
+  assert.equal(
+    validateRequest(s, { reference_audio_urls: audio, reference_video_urls: ["https://x/v.mp4"] }).length,
+    0,
+  );
+});
+
 test("pixel_bounds", () => {
   const s = newSchema(
     { size: { type: "string", presence: "optional" } },

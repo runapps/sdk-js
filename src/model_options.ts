@@ -115,6 +115,7 @@ export type ConstraintKind =
   | "mutually_exclusive"
   | "group_mutex"
   | "requires_all"
+  | "requires_any"
   | "pixel_bounds";
 
 export interface Group {
@@ -150,6 +151,11 @@ export interface Constraint {
    * should normalize via `normalizeGroups()` before reading.
    */
   groups?: Group[] | string[][];
+  /**
+   * Used by `requires_all` and `requires_any`: when this field is set,
+   * every `then` field (`requires_all`) or at least one of them
+   * (`requires_any`) must be set too.
+   */
   when?: string;
   then?: string[];
   min?: number;
