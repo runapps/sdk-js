@@ -121,7 +121,7 @@ Every model with reference and keyframe options names `reference` as `x-modes.de
 
 ## 7. Validation
 
-**Client side.** Validate the body (empties dropped, section 2) against `input_schema`, then add `x-items-total`, `x-pixel-bounds` and, when the file lengths are known, `x-limits`. Show every problem at once.
+**Client side.** Validate the body (empties dropped, section 2) against `input_schema`, then add `x-items-total`, `x-pixel-bounds` and, when the file lengths are known, `x-limits`. Show every problem at once. The SDK's `validateRequest(model, body)` does all of this; it also takes an `input_schema` object, or any part of one (`{ allOf: [rule] }` checks a single rule): any object without the legacy keys `inputs`, `constraints` and `catalog` is read as JSON Schema.
 
 **Server side**, in two phases:
 
@@ -680,7 +680,6 @@ An unconditional "at least one of" rule, `x-items-total` (1–5 images and video
   "x-items-total": [
     {
       "max": 5,
-      "min": 1,
       "properties": [
         "reference_image_urls",
         "reference_video_urls"
