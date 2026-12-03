@@ -100,7 +100,7 @@ The root `allOf` holds every rule that involves more than one field. The shapes 
 | One mode at a time | generated from `x-modes`: `{ "$comment": "generated from x-modes", "anyOf": [ { "properties": { <every other option's fields>: false } }, ... ] }` | `Use one option's inputs at a time: keyframe (...) or reference (...)` |
 | Conditional | `{ "if": { "properties": { "task": { "const": "extend" } }, "required": ["task"] }, "then": { "required": ["continue_at"] } }` | `extend needs reference_audio_url and continue_at` |
 
-Rules the gateway generates from its constraints use only these shapes, so a client may recognise them and word its own message. Any other standard rule (a hand-written `if` / `then`, for one) may appear too: a validator that supports section 3 handles it, and its `description` is the message to show.
+Rules the gateway generates from its constraints use only these shapes, so a client may recognise them and word its own message. The SDK does the recognising: each broken rule `validateRequest` reports, and each rule `describeRules(model)` lists, carries `kind` (`any_of`, `requires_all`, `requires_any`, `not_together`, `one_mode`, `total_min`, `total_max`, or `other`) with `fields`, `when`, `modes`, `min` / `max`. Any other standard rule (a hand-written `if` / `then`, for one) may appear too: a validator that supports section 3 handles it, and its `description` is the message to show.
 
 ## 6. Placing media files
 

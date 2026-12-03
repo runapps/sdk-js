@@ -100,6 +100,38 @@ export interface InputSchema {
     [k: string]: unknown;
 }
 /** One problem with a request body. */
+/**
+ * What a cross-field rule says, by a stable name, for an app to word in
+ * its own language (spec §5 shapes):
+ *   any_of        give at least one of `fields`
+ *   requires_all  `when` needs every one of `fields`
+ *   requires_any  `when` needs at least one of `fields`
+ *   not_together  at most one of `fields`
+ *   one_mode      one `modes` option's inputs at a time (`x-modes`)
+ *   total_min     at least `min` items across `fields` together (`x-items-total`)
+ *   total_max     at most `max` items across `fields` together
+ *   other         any other rule: show its `description`
+ */
+export type RuleKind = "any_of" | "requires_all" | "requires_any" | "not_together" | "one_mode" | "total_min" | "total_max" | "other";
+/** One cross-field rule of a model, as `describeRules` lists it. */
+export interface InputRule {
+    kind: RuleKind;
+    /** The fields it is about (see RuleKind); for `other`, every field it names. */
+    fields: string[];
+    /** requires_all / requires_any: the field that triggers it. */
+    when?: string;
+    /** one_mode: the options, with their fields. */
+    modes?: Array<{
+        name: string;
+        title?: string;
+        fields: string[];
+    }>;
+    /** total_min / total_max. */
+    min?: number;
+    max?: number;
+    /** The rule's message as the schema gives it (English, field names as they are). */
+    description: string;
+}
 export interface InputProblem {
     /** The property (dotted path inside objects); for a rule, its first field; "" for none. */
     field: string;
@@ -107,6 +139,22 @@ export interface InputProblem {
     rule: string;
     /** Readable text: the rule's `description`, else a short sentence. */
     reason: string;
+    /** Set on a broken cross-field rule: what it says (see RuleKind). */
+    kind?: RuleKind;
+    /** With `kind`: the rule's fields; for not_together and one_mode, the ones the body gave. */
+    fields?: string[];
+    /** With requires_*: the field that triggered it. */
+    when?: string;
+    /** With one_mode: the options the body used, each with the fields it gave. */
+    modes?: Array<{
+        name: string;
+        title?: string;
+        fields: string[];
+    }>;
+    /** With total_*: the bound and the count the body has. */
+    min?: number;
+    max?: number;
+    count?: number;
 }
 /** What is known of a media file a body links to, for `x-limits`. */
 export interface FileFacts {
@@ -122,6 +170,13 @@ export declare const inputSchemaOf: (model: Model | null | undefined) => InputSc
  * is empty (`""`, `[]`, `{}`, `null`) count as not given.
  */
 export declare function checkInput(js: InputSchema | null | undefined, body: Record<string, unknown>, files?: Record<string, FileFacts>): InputProblem[];
+/**
+ * Every cross-field rule of the model (or of an `input_schema`), with what
+ * it says by a stable `kind`: the root rules, then each `x-items-total`
+ * bound. For a form to say them in its own words before anything is wrong;
+ * `validateRequest` puts the same keys on the problems it finds.
+ */
+export declare function describeRules(model: Model | InputSchema | null | undefined): InputRule[];
 /** One media input of a model: a property with `x-media`. */
 export interface MediaSlot {
     property: string;

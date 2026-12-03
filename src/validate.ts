@@ -6,7 +6,7 @@
 import { getOptionsSchema, normalizeGroups } from "./model_options.js";
 import type { Schema, FieldSchema, Constraint, Group } from "./model_options.js";
 import { checkInput, isModel } from "./input_schema.js";
-import type { FileFacts, InputSchema } from "./input_schema.js";
+import type { FileFacts, InputSchema, RuleKind } from "./input_schema.js";
 import type { Model } from "./models.js";
 
 export interface ValidationError {
@@ -15,6 +15,15 @@ export interface ValidationError {
   /** The keyword that failed (`maximum`, `required`, `dependentRequired`, `x-modes`, …).
    *  Set when checked against an `input_schema`. */
   rule?: string;
+  /** On a broken cross-field rule (input_schema): what it says, by a stable name,
+   *  with `fields` / `when` / `modes` / `min` / `max` / `count`; see RuleKind. */
+  kind?: RuleKind;
+  fields?: string[];
+  when?: string;
+  modes?: Array<{ name: string; title?: string; fields: string[] }>;
+  min?: number;
+  max?: number;
+  count?: number;
 }
 
 export interface ValidateOptions {

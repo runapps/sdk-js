@@ -137,6 +137,8 @@ export type {
   MediaCounts,
   MediaPlacement,
   FileFacts,
+  RuleKind,
+  InputRule,
 } from "./input_schema.js";
 export {
   mediaSlots,
@@ -146,6 +148,7 @@ export {
   fillOrder,
   placedFields,
   citation,
+  describeRules,
 } from "./input_schema.js";
 
 // Legacy options schema (deprecated: read model.input_schema)

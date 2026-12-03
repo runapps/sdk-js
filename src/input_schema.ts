@@ -92,6 +92,44 @@ export interface InputSchema {
 }
 
 /** One problem with a request body. */
+/**
+ * What a cross-field rule says, by a stable name, for an app to word in
+ * its own language (spec §5 shapes):
+ *   any_of        give at least one of `fields`
+ *   requires_all  `when` needs every one of `fields`
+ *   requires_any  `when` needs at least one of `fields`
+ *   not_together  at most one of `fields`
+ *   one_mode      one `modes` option's inputs at a time (`x-modes`)
+ *   total_min     at least `min` items across `fields` together (`x-items-total`)
+ *   total_max     at most `max` items across `fields` together
+ *   other         any other rule: show its `description`
+ */
+export type RuleKind =
+  | "any_of"
+  | "requires_all"
+  | "requires_any"
+  | "not_together"
+  | "one_mode"
+  | "total_min"
+  | "total_max"
+  | "other";
+
+/** One cross-field rule of a model, as `describeRules` lists it. */
+export interface InputRule {
+  kind: RuleKind;
+  /** The fields it is about (see RuleKind); for `other`, every field it names. */
+  fields: string[];
+  /** requires_all / requires_any: the field that triggers it. */
+  when?: string;
+  /** one_mode: the options, with their fields. */
+  modes?: Array<{ name: string; title?: string; fields: string[] }>;
+  /** total_min / total_max. */
+  min?: number;
+  max?: number;
+  /** The rule's message as the schema gives it (English, field names as they are). */
+  description: string;
+}
+
 export interface InputProblem {
   /** The property (dotted path inside objects); for a rule, its first field; "" for none. */
   field: string;
@@ -99,6 +137,18 @@ export interface InputProblem {
   rule: string;
   /** Readable text: the rule's `description`, else a short sentence. */
   reason: string;
+  /** Set on a broken cross-field rule: what it says (see RuleKind). */
+  kind?: RuleKind;
+  /** With `kind`: the rule's fields; for not_together and one_mode, the ones the body gave. */
+  fields?: string[];
+  /** With requires_*: the field that triggered it. */
+  when?: string;
+  /** With one_mode: the options the body used, each with the fields it gave. */
+  modes?: Array<{ name: string; title?: string; fields: string[] }>;
+  /** With total_*: the bound and the count the body has. */
+  min?: number;
+  max?: number;
+  count?: number;
 }
 
 /** What is known of a media file a body links to, for `x-limits`. */
@@ -144,14 +194,19 @@ export function checkInput(
   for (const k of Object.keys(b).sort()) {
     if (k in props) out.push(...check(props[k], b[k], k));
   }
-  const rules: JSONSchema[] = [...(Array.isArray(js.allOf) ? js.allOf : [])];
-  for (const kw of ["anyOf", "oneOf", "not", "if", "dependentRequired", "dependentSchemas"]) {
-    if (kw in js) rules.push(kw === "if" ? { if: js.if, then: js.then, else: js.else } : { [kw]: js[kw] });
-  }
-  for (const r of rules) {
-    if (!r || typeof r !== "object" || check(r, b, "").length === 0) continue;
+  for (const r of rootRules(js)) {
+    if (check(r, b, "").length === 0) continue;
     const kw = ruleKeyword(r);
-    out.push({ field: ruleField(r), rule: kw, reason: r.description || `breaks a rule of this model (${kw})` });
+    const shape = ruleShape(r, js);
+    const given = (fs: string[]) => fs.filter((f) => f in b);
+    const p: InputProblem = { field: ruleField(r), rule: kw, reason: shape.description || `breaks a rule of this model (${kw})`, kind: shape.kind, fields: shape.fields };
+    if (shape.kind === "not_together") p.fields = given(shape.fields);
+    if (shape.when !== undefined) p.when = shape.when;
+    if (shape.modes) {
+      p.modes = shape.modes.map((m) => ({ ...m, fields: given(m.fields) })).filter((m) => m.fields.length > 0);
+      p.fields = p.modes.flatMap((m) => m.fields);
+    }
+    out.push(p);
   }
   for (const t of js["x-items-total"] ?? []) {
     const fields = t.properties ?? [];
@@ -164,9 +219,9 @@ export function checkInput(
     const list = fields.join(", ");
     const at = fields[0] ?? "";
     if (typeof t.max === "number" && n > t.max)
-      out.push({ field: at, rule: "x-items-total", reason: `at most ${t.max} items in total across ${list} (got ${n})` });
+      out.push({ field: at, rule: "x-items-total", reason: `at most ${t.max} items in total across ${list} (got ${n})`, kind: "total_max", fields, max: t.max, count: n });
     if (typeof t.min === "number" && n < t.min)
-      out.push({ field: at, rule: "x-items-total", reason: `at least ${t.min} items in total across ${list} (got ${n})` });
+      out.push({ field: at, rule: "x-items-total", reason: `at least ${t.min} items in total across ${list} (got ${n})`, kind: "total_min", fields, min: t.min, count: n });
   }
   for (const pb of js["x-pixel-bounds"] ?? []) {
     const v = b[pb.property];
@@ -211,6 +266,92 @@ function checkLimits(
   }
   return out;
 }
+
+/** The root rules: `allOf` entries, then any combinator at the root itself. */
+function rootRules(js: InputSchema): Array<{ [k: string]: any }> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const rules: JSONSchema[] = [...(Array.isArray(js.allOf) ? js.allOf : [])];
+  for (const kw of ["anyOf", "oneOf", "not", "if", "dependentRequired", "dependentSchemas"]) {
+    if (kw in js) rules.push(kw === "if" ? { if: js.if, then: js.then, else: js.else } : { [kw]: js[kw] });
+  }
+  return rules.filter((r): r is { [k: string]: any } => !!r && typeof r === "object"); // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/**
+ * Every cross-field rule of the model (or of an `input_schema`), with what
+ * it says by a stable `kind`: the root rules, then each `x-items-total`
+ * bound. For a form to say them in its own words before anything is wrong;
+ * `validateRequest` puts the same keys on the problems it finds.
+ */
+export function describeRules(model: Model | InputSchema | null | undefined): InputRule[] {
+  const js = schemaOf(model);
+  if (!js) return [];
+  const out = rootRules(js).map((r) => ruleShape(r, js));
+  for (const t of js["x-items-total"] ?? []) {
+    const fields = t.properties ?? [];
+    const list = fields.join(", ");
+    if (typeof t.min === "number") out.push({ kind: "total_min", fields, min: t.min, description: `at least ${t.min} items in total across ${list}` });
+    if (typeof t.max === "number") out.push({ kind: "total_max", fields, max: t.max, description: `at most ${t.max} items in total across ${list}` });
+  }
+  return out;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** `{required: [...]}` and nothing else → its list; else null. */
+const requiredOnly = (n: any): string[] | null =>
+  n && typeof n === "object" && Object.keys(n).length === 1 && Array.isArray(n.required) ? n.required : null;
+/** `[{required: [a]}, {required: [b]}]` → [a, b]; else null. */
+const oneEach = (list: any): string[] | null => {
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const out = list.map((n) => requiredOnly(n)).map((r) => (r?.length === 1 ? r[0] : null));
+  return out.every((f) => typeof f === "string") ? (out as string[]) : null;
+};
+/** Every field a rule names. */
+function namedFields(node: any, out = new Set<string>()): Set<string> {
+  if (Array.isArray(node)) for (const n of node) namedFields(n, out);
+  else if (node && typeof node === "object") {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "required" && Array.isArray(v)) v.forEach((f) => out.add(String(f)));
+      else if (k === "properties" || k === "dependentRequired" || k === "dependentSchemas") {
+        for (const [f, sub] of Object.entries(v ?? {})) {
+          out.add(f);
+          namedFields(k === "dependentRequired" ? { required: sub } : sub, out);
+        }
+      } else if (v && typeof v === "object") namedFields(v, out);
+    }
+  }
+  return out;
+}
+
+/** What a root rule says: the spec §5 shapes, else `other`. */
+function ruleShape(r: { [k: string]: any }, js: InputSchema): InputRule {
+  const description: string = typeof r.description === "string" ? r.description : "";
+  const keys = Object.keys(r).filter((k) => k !== "description" && k !== "$comment");
+  const only = (k: string) => keys.length === 1 && keys[0] === k;
+  if (r.$comment === GENERATED) {
+    const modes = (js["x-modes"]?.options ?? []).map((o) => ({ name: o.name, ...(o.title && { title: o.title }), fields: o.properties ?? [] }));
+    return { kind: "one_mode", fields: modes.flatMap((m) => m.fields), modes, description };
+  }
+  if (only("anyOf")) {
+    const fields = oneEach(r.anyOf);
+    if (fields) return { kind: "any_of", fields, description };
+  }
+  if (only("dependentRequired") && r.dependentRequired && Object.keys(r.dependentRequired).length === 1) {
+    const [when, need] = Object.entries(r.dependentRequired)[0]!;
+    if (Array.isArray(need)) return { kind: "requires_all", when, fields: need as string[], description };
+  }
+  if (only("dependentSchemas") && r.dependentSchemas && Object.keys(r.dependentSchemas).length === 1) {
+    const [when, sub] = Object.entries(r.dependentSchemas)[0]!;
+    const need = sub && typeof sub === "object" && Object.keys(sub).length === 1 ? oneEach((sub as any).anyOf) : null;
+    if (need) return { kind: "requires_any", when, fields: need, description };
+  }
+  if (only("not")) {
+    const pairs = requiredOnly(r.not) ? [requiredOnly(r.not)] : Object.keys(r.not ?? {}).length === 1 && Array.isArray(r.not?.anyOf) ? r.not.anyOf.map(requiredOnly) : [];
+    if (pairs.length > 0 && pairs.every((x: string[] | null) => x && x.length >= 2))
+      return { kind: "not_together", fields: [...new Set<string>(pairs.flat())], description };
+  }
+  return { kind: "other", fields: [...namedFields(r)], description };
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 function ruleKeyword(r: { [k: string]: any }): string { // eslint-disable-line @typescript-eslint/no-explicit-any
   if (r.$comment === GENERATED) return "x-modes";

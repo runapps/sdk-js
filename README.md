@@ -643,6 +643,10 @@ const pick = defaultModel(video, "video_generation");        // same, from a lis
 validateRequest(model, { prompt, last_frame_url, duration: 20 });
 // [{ field: "duration", rule: "maximum", reason: "must be at most 15" },
 //  { field: "last_frame_url", rule: "dependentRequired", reason: "last_frame_url needs first_frame_url" }]
+// A broken cross-field rule also says what it means by a stable kind, for your own wording:
+// { kind: "requires_all", when: "last_frame_url", fields: ["first_frame_url"], … }
+// kinds: any_of, requires_all, requires_any, not_together, one_mode (with modes), total_min / total_max
+// (with min / max / count), other (show reason). describeRules(model) lists them all up front.
 // With what you know of the files, it checks their lengths and sizes too:
 validateRequest(model, body, { files: { [clipUrl]: { seconds: 12, bytes: 3e6 } } });
 
@@ -907,7 +911,7 @@ Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.a
 
 Sync: `client.sync.status()`, `now()`, `pause()`, `resume()`; option `sync`; events `sync:state`, `db:change`.
 
-Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`, `getOptionsSchema` (deprecated), `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
+Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`, `describeRules`, `getOptionsSchema` (deprecated), `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
 
 ### Addresses
 

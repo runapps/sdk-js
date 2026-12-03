@@ -20,6 +20,7 @@ import {
   placeMedia,
   placedFields,
   citation,
+  describeRules,
   acceptsField,
   requiresField,
   allowedValuesFor,
@@ -49,16 +50,25 @@ test("field keywords: maximum, enum, type, format", () => {
 
 test("root rules report their description", () => {
   const last = validateRequest(SEEDANCE, { last_frame_url: U("b.png") });
-  assert.deepEqual(last, [{ field: "last_frame_url", rule: "dependentRequired", reason: "last_frame_url needs first_frame_url" }]);
+  assert.deepEqual(last, [{
+    field: "last_frame_url", rule: "dependentRequired", reason: "last_frame_url needs first_frame_url",
+    kind: "requires_all", when: "last_frame_url", fields: ["first_frame_url"],
+  }]);
   const sound = validateRequest(SEEDANCE, { reference_audio_urls: [U("a.mp3")] });
   assert.deepEqual(rules(sound), ["reference_audio_urls:dependentSchemas"]);
   assert.match(sound[0].reason, /needs at least one of reference_image_urls, reference_video_urls/);
+  assert.equal(sound[0].kind, "requires_any");
+  assert.equal(sound[0].when, "reference_audio_urls");
+  assert.deepEqual(sound[0].fields, ["reference_image_urls", "reference_video_urls"]);
 });
 
 test("the generated x-modes rule: one option's inputs at a time", () => {
   const errs = validateRequest(SEEDANCE, { first_frame_url: U("a.png"), reference_image_urls: [U("b.png")] });
   assert.deepEqual(rules(errs), [":x-modes"]);
   assert.match(errs[0].reason, /^Use one option's inputs at a time/);
+  assert.equal(errs[0].kind, "one_mode");
+  assert.deepEqual(errs[0].modes.map((m) => `${m.name}:${m.fields}`), ["keyframe:first_frame_url", "reference:reference_image_urls"]);
+  assert.deepEqual(errs[0].fields, ["first_frame_url", "reference_image_urls"]);
 });
 
 test("required, and x-items-total", () => {
@@ -66,6 +76,8 @@ test("required, and x-items-total", () => {
   const six = validateRequest(R2V, { prompt: "p", reference_image_urls: [1, 2, 3].map((i) => U(`${i}.png`)), reference_video_urls: [1, 2, 3].map((i) => U(`${i}.mp4`)) });
   assert.deepEqual(rules(six), ["reference_image_urls:x-items-total"]);
   assert.match(six[0].reason, /at most 5 items in total .* \(got 6\)/);
+  assert.deepEqual([six[0].kind, six[0].max, six[0].count, six[0].fields], ["total_max", 5, 6, ["reference_image_urls", "reference_video_urls"]]);
+  assert.equal(validateRequest(R2V, {})[1].kind, "any_of");
 });
 
 test("x-limits checks the files described by opts.files", () => {
@@ -99,7 +111,7 @@ test("a bare input_schema works too: false, union types, if/then, nested objects
   assert.deepEqual(validateRequest(js, { input: ["a", "b"] }), []);
   assert.deepEqual(rules(validateRequest(js, { input: 3 })), ["input:type"]);
   assert.deepEqual(rules(validateRequest(js, { seed: 1 })), ["seed:false"]);
-  assert.deepEqual(validateRequest(js, { task: "extend" }), [{ field: "continue_at", rule: "if", reason: "extend needs continue_at" }]);
+  assert.deepEqual(validateRequest(js, { task: "extend" }), [{ field: "continue_at", rule: "if", reason: "extend needs continue_at", kind: "other", fields: ["task", "continue_at"] }]);
   assert.deepEqual(rules(validateRequest(js, { groups: [{ text: "abcd" }, {}] })), ["groups[0].text:maxLength", "groups[1].text:required"]);
   assert.deepEqual(rules(validateRequest(js, { size: "2000x1000" })), ["size:x-pixel-bounds"]);
 });
@@ -107,6 +119,31 @@ test("a bare input_schema works too: false, union types, if/then, nested objects
 test("a model without input_schema is still checked by its legacy options", () => {
   const legacy = { id: "L", object: "model", capability: "image", options: { inputs: { prompt: { type: "string", presence: "required" } } } };
   assert.deepEqual(validateRequest(legacy, {}), [{ field: "prompt", reason: "required" }]);
+});
+
+test("describeRules: every cross-field rule by kind, before anything is wrong", () => {
+  const s = describeRules(SEEDANCE);
+  assert.deepEqual(s.map((r) => `${r.kind}:${r.when ?? ""}:${r.fields}`), [
+    "one_mode::first_frame_url,last_frame_url,reference_image_urls,reference_video_urls,reference_audio_urls",
+    "requires_all:last_frame_url:first_frame_url",
+    "requires_any:reference_audio_urls:reference_image_urls,reference_video_urls",
+  ]);
+  assert.deepEqual(s[0].modes.map((m) => m.name), ["keyframe", "reference"]);
+  assert.equal(s[1].description, "last_frame_url needs first_frame_url");
+  assert.deepEqual(describeRules(R2V).map((r) => `${r.kind}:${r.min ?? ""}:${r.max ?? ""}`), ["any_of::", "total_min:1:", "total_max::5"]);
+  assert.deepEqual(describeRules(SEEDANCE.input_schema), s);
+  const js = {
+    type: "object",
+    properties: {},
+    allOf: [
+      { not: { required: ["voice", "reference_audio_url"] }, description: "Use at most one of voice, reference_audio_url" },
+      { not: { anyOf: [{ required: ["a", "b"] }, { required: ["a", "c"] }, { required: ["b", "c"] }] }, description: "at most one of a, b, c" },
+      { anyOf: [{ required: ["a"] }, { required: ["b"] }], if: { required: ["c"] }, description: "hand-written" },
+    ],
+  };
+  assert.deepEqual(describeRules(js).map((r) => `${r.kind}:${r.fields}`), ["not_together:voice,reference_audio_url", "not_together:a,b,c", "other:a,b,c"]);
+  const both = validateRequest(js, { a: 1, b: 2, voice: "v" });
+  assert.deepEqual(both.map((p) => `${p.kind}:${p.fields}`), ["not_together:a,b"]);
 });
 
 // ─── field helpers read input_schema ─────────────────────────────────
