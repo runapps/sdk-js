@@ -2,7 +2,7 @@
 // JSON Schema, and where media files go (mediaSlots / inputModes /
 // pickMode / placeMedia). fixtures/video-models.json is the input_schema
 // of every video model with media inputs, from https://www.runapps.ai/v1/models
-// (2026-12-03); fixtures/video-routing.txt is mcanvas's record of what
+// (2026-12-05); fixtures/video-routing.txt is mcanvas's record of what
 // each wiring sends (apps/canvas tests/fixtures/video-routing.txt at
 // 79a7151), which placement must reproduce.
 
@@ -72,7 +72,8 @@ test("the generated x-modes rule: one option's inputs at a time", () => {
 });
 
 test("required, and x-items-total", () => {
-  assert.deepEqual(rules(validateRequest(R2V, {})), ["prompt:required", "reference_image_urls:anyOf", "reference_image_urls:x-items-total"]);
+  // R2V's "at least one" is its anyOf rule alone since 2026-12-03 (its x-items-total kept only the max).
+  assert.deepEqual(rules(validateRequest(R2V, {})), ["prompt:required", "reference_image_urls:anyOf"]);
   const six = validateRequest(R2V, { prompt: "p", reference_image_urls: [1, 2, 3].map((i) => U(`${i}.png`)), reference_video_urls: [1, 2, 3].map((i) => U(`${i}.mp4`)) });
   assert.deepEqual(rules(six), ["reference_image_urls:x-items-total"]);
   assert.match(six[0].reason, /at most 5 items in total .* \(got 6\)/);
@@ -130,7 +131,18 @@ test("describeRules: every cross-field rule by kind, before anything is wrong", 
   ]);
   assert.deepEqual(s[0].modes.map((m) => m.name), ["keyframe", "reference"]);
   assert.equal(s[1].description, "last_frame_url needs first_frame_url");
-  assert.deepEqual(describeRules(R2V).map((r) => `${r.kind}:${r.min ?? ""}:${r.max ?? ""}`), ["any_of::", "total_min:1:", "total_max::5"]);
+  assert.deepEqual(describeRules(R2V).map((r) => `${r.kind}:${r.min ?? ""}:${r.max ?? ""}`), ["any_of::", "total_max::5"]);
+  // A minimum over several arrays, which no live model declares any more.
+  const totals = {
+    type: "object",
+    properties: {
+      imgs: { type: "array", "x-media": "image", "x-role": "reference" },
+      vids: { type: "array", "x-media": "video", "x-role": "reference" },
+    },
+    "x-items-total": [{ properties: ["imgs", "vids"], min: 1, max: 5 }],
+  };
+  assert.deepEqual(describeRules(totals).map((r) => `${r.kind}:${r.min ?? ""}:${r.max ?? ""}`), ["total_min:1:", "total_max::5"]);
+  assert.deepEqual(validateRequest(totals, {}).map((e) => `${e.field}:${e.rule}:${e.kind}`), ["imgs:x-items-total:total_min"]);
   assert.deepEqual(describeRules(SEEDANCE.input_schema), s);
   const js = {
     type: "object",
@@ -224,10 +236,15 @@ test("placeMedia: x-items-total caps the arrays together", () => {
 });
 
 test("citation: x-cite template and base", () => {
-  const ref = (m) => mediaSlots(m).find((s) => s.property === "reference_image_urls");
-  assert.equal(citation(ref(SEEDANCE), 1), "image 2");
+  const ref = (m, property = "reference_image_urls") => mediaSlots(m).find((s) => s.property === property);
   assert.equal(citation(ref(GROK), 0), "<IMAGE_0>");
-  assert.equal(citation(mediaSlots(SEEDANCE)[0], 0), null);
+  assert.equal(citation(ref(R2V), 1), "Image 2");
+  assert.equal(citation(ref(model("Wan 3.0"), "reference_audio_urls"), 0), "Audio 1");
+  assert.equal(citation(ref(model("Happyhorse 1.1 R2V")), 2), "character3");
+  // Seedance declares none: "@图片N", the one way to cite on every model
+  // (docs/input-schema.md section 6), is its own writing.
+  for (const s of mediaSlots(SEEDANCE)) assert.equal(citation(s, 0), null);
+  assert.equal(citation(mediaSlots(GROK).find((s) => s.property === "source_image_url"), 0), null);
 });
 
 test("every wiring of every video model routes as mcanvas records it (1050)", () => {

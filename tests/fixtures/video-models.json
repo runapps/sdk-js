@@ -149,10 +149,6 @@
      "maxItems": 3,
      "title": "Reference Audios",
      "type": "array",
-     "x-cite": {
-      "template": "audio {n}",
-      "base": 1
-     },
      "x-media": "audio",
      "x-role": "reference",
      "x-ui": {
@@ -169,10 +165,6 @@
      "maxItems": 9,
      "title": "Reference Images",
      "type": "array",
-     "x-cite": {
-      "template": "image {n}",
-      "base": 1
-     },
      "x-media": "image",
      "x-role": "reference",
      "x-ui": {
@@ -189,10 +181,6 @@
      "maxItems": 3,
      "title": "Reference Videos",
      "type": "array",
-     "x-cite": {
-      "template": "video {n}",
-      "base": 1
-     },
      "x-limits": {
       "total_max_seconds": 15
      },
@@ -666,6 +654,10 @@
      "maxItems": 5,
      "title": "Reference Audios",
      "type": "array",
+     "x-cite": {
+      "template": "Audio {n}",
+      "base": 1
+     },
      "x-media": "audio",
      "x-role": "reference",
      "x-ui": {
@@ -682,6 +674,10 @@
      "maxItems": 10,
      "title": "Reference Images",
      "type": "array",
+     "x-cite": {
+      "template": "Image {n}",
+      "base": 1
+     },
      "x-media": "image",
      "x-role": "reference",
      "x-ui": {
@@ -698,6 +694,10 @@
      "maxItems": 5,
      "title": "Reference Videos",
      "type": "array",
+     "x-cite": {
+      "template": "Video {n}",
+      "base": 1
+     },
      "x-media": "video",
      "x-role": "reference",
      "x-ui": {
@@ -950,7 +950,6 @@
    "x-items-total": [
     {
      "max": 5,
-     "min": 1,
      "properties": [
       "reference_image_urls",
       "reference_video_urls"
@@ -2854,6 +2853,10 @@
      "minItems": 1,
      "title": "Reference Images",
      "type": "array",
+     "x-cite": {
+      "template": "character{n}",
+      "base": 1
+     },
      "x-media": "image",
      "x-role": "reference",
      "x-ui": {
