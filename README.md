@@ -763,7 +763,9 @@ const mode = pickMode(model, counts);          // or pickMode(model, counts, "ke
 const placed = placeMedia(mode, counts);       // placed.left counts what fits nowhere: tell the user, never drop it
 const fields = placedFields(placed, { image: pictures, video: clips, audio: sounds });
 // Seedance, three pictures: { reference_image_urls: [p0, p1, p2] }; with mode "keyframe", two: { first_frame_url: p0, last_frame_url: p1 }
-// mediaSlots(model) lists every media input; citation(slot, i) is how the prompt names item i ("image 2", "<IMAGE_0>").
+// In the prompt, name a reference as @图片N / @imageN (@视频N, @音频N): the N-th item of the reference array, from 1.
+// The gateway rewrites it into the model's own syntax ("<IMAGE_0>" on Grok, "Image 1" on Wan), so one prompt runs on any model.
+// mediaSlots(model) lists every media input; citation(slot, i) gives that own syntax, if you want to show it.
 ```
 
 ## Image, audio, video, embeddings

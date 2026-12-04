@@ -69,7 +69,7 @@ Schemas don't use `$ref`, `$defs`, `patternProperties` or `additionalProperties`
 | `x-role` | `"first_frame"` \| `"last_frame"` \| `"source"` \| `"motion"` \| `"reference"` | What the model does with it. `first_frame` / `last_frame`: the video starts / ends on this image. `source`: the media the model works on (the video to edit, upscale or clean, the song to extend, the audio that drives the video). `motion`: a clip whose movement is copied. `reference`: subjects, style or voice to keep (usually an array). Set on video and image generation models, and wherever else it says something. The role states the meaning and doesn't follow from the field's name (Grok's `source_image_url` is a `first_frame`): never infer it from names. |
 | `x-accept` | `["audio/mpeg"]` | MIME types taken, when narrower than the usual ones for `x-media` (absent: the common formats of that media). |
 | `x-limits` | `{ "min_seconds": 2, "max_seconds": 20, "total_max_seconds": 15, "max_bytes": 2147483648 }` | Bounds on the files: `min_seconds` / `max_seconds` per clip, `total_max_seconds` for all clips of an array together, `max_bytes` per file. All keys optional. The gateway doesn't download files to check these; a client that knows a file's length checks them before sending. |
-| `x-cite` | `{ "template": "<IMAGE_{n}>", "base": 0 }` | How the prompt refers to the items of this (array) field: item *i* (0-based in the array) is written `template` with `{n}` replaced by *i* + `base`. Seedance's `{ "template": "image {n}", "base": 1 }` makes the second reference image `image 2`. Absent: the model has no positional citation. |
+| `x-cite` | `{ "template": "<IMAGE_{n}>", "base": 0 }` | The model's own syntax for naming the items of this (array) field in a prompt: item *i* (0-based in the array) is written `template` with `{n}` replaced by *i* + `base`. Wan's `{ "template": "Image {n}", "base": 1 }` makes the second reference image `Image 2`. A client doesn't have to use it: a prompt written with `@图片N` / `@imageN` is rewritten into it by the gateway (section 6, "Citing references in the prompt"). Absent: the model takes `@图片N` as written (Seedance) or has no positional citation. |
 | `x-ui` | object | Display hints for a form, ignored by validation. Keys below. |
 | `x-type` | string | A field type with no JSON Schema equivalent, kept as is (none today). |
 
@@ -115,9 +115,37 @@ For a client that takes "some images, videos and audio" and must put them in the
    - **exception:** when the mode has a `reference` array of the same media, its `first_frame` / `last_frame` slots of that media aren't filled automatically, only when the user puts an item there explicitly. Aliyun Wan R2V's pictures therefore all go to `reference_image_urls`; Seedance's keyframe option, LTX and Hailuo 2.3 have no such array and fill their frames.
 5. **Left over.** An item that fits no slot is an error to report, never dropped silently.
 6. **Rules.** Check the result against the schema (e.g. `last_frame_url needs first_frame_url`, a reference audio needing a reference image or video).
-7. **Prompt.** When a field has `x-cite`, the prompt can name its items: `<IMAGE_0>` for Grok, `image 1` for Seedance.
+7. **Prompt.** Name the items of a reference array as `@图片N` / `@视频N` / `@音频N` (or `@imageN` / `@videoN` / `@audioN`), N from 1 in array order, on every model: see "Citing references in the prompt" below.
 
 Every model with reference and keyframe options names `reference` as `x-modes.default`, so with no choice a client starts on the references; Grok has no default, and its first option, the first frame, is meant.
+
+### Citing references in the prompt
+
+A prompt names the references sent with it one way on every model:
+
+| Write | Means |
+|---|---|
+| `@图片N` or `@imageN` | the N-th item of the model's reference image array (`reference_image_urls`) |
+| `@视频N` or `@videoN` | the N-th item of its reference video array |
+| `@音频N` or `@audioN` | the N-th item of its reference audio array |
+
+N counts from 1, in the order the array is sent. Latin letters in any case; `_` may stand before the number (`@Image_2`).
+
+This is Seedance's own writing and reaches Seedance as written. Where a model reads another syntax, its array declares it (`x-cite`), and the gateway rewrites each citation into it before the upstream call:
+
+| Sent | Grok Imagine Video (`<IMAGE_{n}>`, base 0) | Wan 3.0 (`Image {n}`, base 1) | Seedance |
+|---|---|---|---|
+| `让 @图片2 走进 @图片1 的房间` | `让 <IMAGE_1> 走进 <IMAGE_0> 的房间` | `让 Image 2 走进 Image 1 的房间` | unchanged |
+
+So a prompt written once runs on any model, and a client needs no table of syntaxes. What a client must hold to:
+
+- **N is the place in the array**, not among everything the user attached. An image placed in a single slot (`first_frame_url`, `source_image_url`) has no number.
+- A citation is rewritten only when the array declares an `x-cite` **and** the request carries at least N items in it. Otherwise it is left as written: a number past what was sent, a model that declares nothing.
+- A model's own syntax typed by hand (`<IMAGE_0>`, `Image 1`) is never touched. `citation(slot, i)` in the SDK still gives that syntax, for a client that wants to show or write it; both ways may be mixed in one prompt.
+- Every digit after the name belongs to the number: `@图片12` is item 12. Keep a citation clear of a digit that follows it (`@图片1 2秒后`).
+- A syntax in plain words is kept clear of a letter or digit beside it (`@image1walks` → `Image 1 walks`).
+
+Video generation (`/v1/videos/generations`) does this since 2026-12-04; a client that converts by itself keeps working.
 
 ## 7. Validation
 
@@ -230,7 +258,7 @@ The full `input_schema` of six models, as `/v1/models` will publish them.
 
 ### 11.1 Seedance 2.0
 
-`x-modes` (keyframe or reference, starting on reference), `requires_all` and `requires_any` rules, `maxItems` per reference array, `x-cite` for all three arrays, and `x-limits.total_max_seconds` on the reference videos.
+`x-modes` (keyframe or reference, starting on reference), `requires_all` and `requires_any` rules, `maxItems` per reference array, and `x-limits.total_max_seconds` on the reference videos. No `x-cite`: `@图片N` / `@视频N` / `@音频N` is its own writing.
 
 ```json
 {
@@ -379,10 +407,6 @@ The full `input_schema` of six models, as `/v1/models` will publish them.
       "maxItems": 3,
       "title": "Reference Audios",
       "type": "array",
-      "x-cite": {
-        "template": "audio {n}",
-        "base": 1
-      },
       "x-media": "audio",
       "x-role": "reference",
       "x-ui": {
@@ -399,10 +423,6 @@ The full `input_schema` of six models, as `/v1/models` will publish them.
       "maxItems": 9,
       "title": "Reference Images",
       "type": "array",
-      "x-cite": {
-        "template": "image {n}",
-        "base": 1
-      },
       "x-media": "image",
       "x-role": "reference",
       "x-ui": {
@@ -419,10 +439,6 @@ The full `input_schema` of six models, as `/v1/models` will publish them.
       "maxItems": 3,
       "title": "Reference Videos",
       "type": "array",
-      "x-cite": {
-        "template": "video {n}",
-        "base": 1
-      },
       "x-limits": {
         "total_max_seconds": 15
       },
