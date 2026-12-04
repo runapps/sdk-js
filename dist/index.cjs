@@ -2415,6 +2415,35 @@ var FilesService = class {
     return out;
   }
   /**
+   * Sign a token that lets whoever holds it reach some of this user's
+   * files in this app: the paths its rules name, and nothing else. What
+   * they write is stored in this user's files and counts as this user's
+   * storage. Nothing is stored for the token; it ends when it expires, or
+   * for every token this user signed for the app at once ("Revoke links"
+   * on the RunApps home screen, or removing the app).
+   *
+   *   // A drop box: anyone with the link can add files, not read them.
+   *   const t = await client.files.sign({ rules: [{ create: "inbox/" }], expiresIn: 86400 });
+   *   // PUT `${t.url}/inbox/<name>` with the file as the body
+   */
+  async sign(opts) {
+    const body = { rules: opts.rules };
+    if (opts.server) body.server = true;
+    if (opts.label) body.label = opts.label;
+    if (opts.expiresIn) body.expires_in = Math.floor(opts.expiresIn);
+    if (opts.limits) body.limits = { per_minute: opts.limits.perMinute, concurrent: opts.limits.concurrent };
+    return this.run("files.sign", async () => this.transport.postJSON(
+      await this.base() + "/sign",
+      body,
+      opts.signal ? { signal: opts.signal } : void 0
+    ));
+  }
+  /** How often a token was used and refused since the platform last started (kept in memory only). */
+  async tokenStats(id, init) {
+    const base = this.project ? "/v1/p/" + encodeURIComponent(this.project) + "/file-tokens/" : "/v1/file-tokens/";
+    return this.transport.getJSON(base + encodeURIComponent(id) + "/stats", init);
+  }
+  /**
    * Ask the gateway to fetch `srcURL` and store the body at `path`.
    * Saves a round trip vs downloading then re-uploading.  `srcURL`
    * must be a public http(s) URL (private/loopback hosts rejected).
@@ -5319,11 +5348,17 @@ var ServerService = class {
    * Request one of the app's routes. The user's token goes along when the
    * client already holds one, so a route with `auth: "optional"` knows the
    * user and a public one works signed out; `auth: true` signs the user in
-   * first (for a route declared `auth: "required"`).
+   * first (for a route declared `auth: "required"`). `token` sends a file
+   * token (`client.files.sign`) as `X-RunApps-Token`, for a route declared
+   * `auth: "token"`; then no user token goes along.
    */
   async fetch(path, init = {}) {
-    const { auth, headers, ...rest } = init;
+    const { auth, token: fileToken, headers, ...rest } = init;
     const h = new Headers(headers);
+    if (fileToken) {
+      h.set("X-RunApps-Token", fileToken);
+      return fetch(this.url(path), { ...rest, headers: h });
+    }
     const token = auth ? await this.transport.bearerToken() : this.transport.heldToken();
     if (token && !h.has("Authorization")) h.set("Authorization", `Bearer ${token}`);
     return fetch(this.url(path), { ...rest, headers: h });

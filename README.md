@@ -355,6 +355,59 @@ try {
 
 Paths are at most 900 bytes, and a single file is at most 200 MB.
 
+### Links that let others in: file tokens
+
+`files.url` lets someone read one file. `files.sign` with `rules` signs a token for any part of the signed-in user's files in this app: what to read, what to add, what to change. Whoever holds the token needs no account. What they write lands in **this user's** files and counts as this user's storage, so an app can hand out a link to collect uploads, answers or sign-ups, and the results come back to the person who shared it.
+
+```ts
+// A drop box: anyone with the link can add files under inbox/, nothing else.
+const t = await client.files.sign({
+  rules: [{ create: "inbox/" }],
+  expiresIn: 7 * 86400,                     // seconds; a plain token lasts at most 7 days
+  label: "class-7b",
+});
+t.token;       // "t2.…", a few hundred characters
+t.url;         // https://files.runapps.ai/f/t2.…
+
+// Whoever holds it, with no SDK and no sign-in:
+await fetch(`${t.url}/inbox/${crypto.randomUUID()}.jpg`, {
+  method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: photo,
+});
+```
+
+| Rule | Allows |
+|---|---|
+| `{ read: "a.json" }` | Reading the file. With a folder (`"docs/"`), every file below it, and listing it: `GET <url>/docs/?list` |
+| `{ create: "inbox/" }` | Writing **new** files only; one that exists answers 409. Two people can never overwrite each other |
+| `{ write: "count.json" }` | Writing and overwriting; implies read and create. Send `If-Match: <etag>` to update safely (412 when it changed) |
+| `{ remove: "inbox/" }` | Deleting |
+
+A path ending in `/` is a folder and covers everything below it; any other path is that one file. Up to 8 rules per token. `_public/` cannot be named, and `..` is refused. Anything outside the rules answers 403 `token_not_allowed`.
+
+The token is the whole permission: the platform keeps no copy, and checks it by its signature. So:
+
+- **Keep it in the user's own files** if the app must show the link again (`settings/links/<id>.json`). Never in `_public/`.
+- **It ends** when it expires, or when the user removes the app, or chooses **Revoke links** on the app's tile on the RunApps home screen, which ends every token they signed for this app. A single token cannot be revoked; delete or rename what it points at instead.
+- **It is rate-limited**: `limits.perMinute`, 120 requests a minute by default, 600 at most (429 past it). A server token also has `limits.concurrent` (10 at once by default, 20 at most) and 30 requests a minute from one address. Check usage with `client.files.tokenStats(t.id)`.
+
+**Server tokens.** A plain token lets the holder do anything its rules allow, in any order, as often as the limits permit. When the app must decide what is acceptable (validate an answer, allow one submission per person, check a password, cap the total), sign with `server: true` and let a [server function](#server-functions) do the writing. A server token is refused everywhere except inside your app's own server functions, so a link can carry it safely; it may also live until revoked (`expiresIn` left out or 0).
+
+```ts
+const t = await client.files.sign({
+  server: true,
+  label: linkId,                                   // ctx.token.label in the function
+  rules: [
+    { read: `forms/${formId}.json` },
+    { create: `answers/${formId}/` },
+    { write: `counts/${formId}.json` },
+  ],
+  limits: { perMinute: 600, concurrent: 20 },
+});
+const link = `https://${location.host}/answer.html#${linkId}/${t.token}`;
+```
+
+See [Routes with a file token](#routes-with-a-file-token) for the other half.
+
 ## Public folder
 
 Each app has one folder that anyone can read, with no token and no sign-in: what its creator keeps under `_public/`. Use it for what you want to give every user and keep updating without uploading a new bundle: templates, presets, skills, data. The structure is yours; the platform only stores files.
@@ -508,6 +561,7 @@ export default async function (req, ctx) {
 | `isCreator` | Whether the caller is the app's creator. |
 | `secrets` | The secrets you set on the publish page: `ctx.secrets.RATE_KEY`. |
 | `progress(value)` | Reports progress (any JSON value); the page's `onProgress` receives the latest. |
+| `token`, `files` | On a route declared `"auth": "token"`: the request's file token (`{ id, label, expiresAt, rules }`) and the files it opens. See [Routes with a file token](#routes-with-a-file-token). |
 
 `console.log` goes to the call's log, which only you see: on the publish page, and in your own calls (`onLogs`, and `logs` on a thrown error).
 
@@ -543,7 +597,60 @@ const res = await client.server.fetch("/api/export?id=1");     // sends the user
 const res2 = await client.server.fetch("/api/me", { auth: true });   // signs the user in first
 ```
 
-Who the request is comes only from `Authorization: Bearer <the user's token for this app>`, which `client.server.fetch` sends. There are no cookies on an app's address, so another site cannot act as your user. `auth` is `"optional"` (the default: a request without a valid token is anonymous), `"required"` (401 without one) or `"none"` (always anonymous). A plain `<img src>`, `<a href>` or a webhook carries no token, so those routes are anonymous. Other sites may call a route only when it says `"cors": "*"`. A route answers within 60 seconds (30 when anonymous); use a call for longer work.
+Who the request is comes only from `Authorization: Bearer <the user's token for this app>`, which `client.server.fetch` sends. There are no cookies on an app's address, so another site cannot act as your user. `auth` is `"optional"` (the default: a request without a valid token is anonymous), `"required"` (401 without one), `"none"` (always anonymous) or `"token"` (a file token; [below](#routes-with-a-file-token)). A plain `<img src>`, `<a href>` or a webhook carries no token, so those routes are anonymous. Other sites may call a route only when it says `"cors": "*"`. A route answers within 60 seconds (30 when anonymous); use a call for longer work.
+
+#### Routes with a file token
+
+A route declared `"auth": "token"` is for people without an account who hold a link a user made with `client.files.sign({ server: true, … })`. The page sends the token in the `X-RunApps-Token` header. The platform checks it before your code runs: a missing, altered, expired or revoked token (401 `token_required` / `bad_token`, 410 `token_expired` / `token_revoked`), a token of another app, a plain (non-server) token, or one over its rate (`perMinute`, `concurrent`, 30 a minute from one address: 429) never reaches the function. So a flood of bad requests costs your app nothing.
+
+```json
+{ "server": { "routes": [
+  { "path": "/api/answer/:link", "fn": "answer", "auth": "token" }
+] } }
+```
+
+```js
+// .private/server/answer.js
+export default async function (req, ctx) {
+  // The token was signed for one link; refuse it on any other.
+  if (ctx.token.label !== req.params.link) return new Response("not found", { status: 404 });
+  const form = await ctx.files.json(`forms/${formId(ctx)}.json`);       // null when missing
+  const answer = typeof req.body === "string" ? JSON.parse(req.body) : req.body;
+  if (!valid(form, answer)) return Response.json({ error: "invalid" }, { status: 422 });
+  try {
+    // create-only: the browser's id as the name means one answer per browser
+    await ctx.files.putJSON(`answers/${form.id}/${answer.browser}.json`, answer, { ifNoneMatch: true });
+  } catch (e) {
+    if (e.status === 409) return Response.json({ error: "already_submitted" }, { status: 409 });
+    throw e;
+  }
+  return { ok: true };
+}
+```
+
+```ts
+// The answer page, opened from the link (no sign-in):
+const [link, token] = location.hash.slice(1).split("/");
+await fetch(`/api/answer/${link}`, {
+  method: "POST",
+  headers: { "X-RunApps-Token": token, "Content-Type": "application/json" },
+  body: JSON.stringify(answer),
+});
+// or, with the SDK loaded: client.server.fetch(`/api/answer/${link}`, { method: "POST", token, body })
+```
+
+`ctx.files` reaches the **signer's** files, only where the token's rules allow (403 `token_not_allowed` elsewhere):
+
+| `ctx.files` | |
+|---|---|
+| `read(path)` | `{ text, etag, contentType }`, or `null` when there is no such file |
+| `text(path)`, `json(path)` | The content, or `null` |
+| `exists(path)`, `stat(path)` | `true`/`false`; `{ size, etag, contentType }` or `null` |
+| `put(path, data, opts)`, `putString`, `putJSON` | Write. `opts`: `contentType`, `ifMatch: etag` (412 when it changed), `ifNoneMatch: true` (409 when it exists) |
+| `remove(path)` | Delete |
+| `list(folder, { cursor, limit })` | `{ files: [{ path, size, etag, … }], next_cursor }` |
+
+A failure throws a `FileError` with `status`, `code` and, on a 412, the current `etag`. A counter that many people bump is a read and an `ifMatch` write, retried on 412. The token itself never enters the sandbox, and the function cannot make the token do more than its rules. `ctx.user` is `null` and `ctx.client` cannot spend unless the route has a `budget`; the token's writes are the signer's storage, not yours. The platform also limits each address to 20 requests a second per app.
 
 A **webhook** is a route with `"auth": "none"`. Check the sender yourself with `req.rawBody`, the signature header and `crypto.subtle` (SHA-256 and HMAC are there).
 
@@ -854,6 +961,10 @@ With an app token the routes are under `/v1/files`. With a personal key, put the
 | `POST /v1/files/delete` | `{"prefix"}` or `{"glob"}` deletes many. |
 | `POST /v1/files/put-url` | `{"path", "src_url"}`: the platform downloads the URL into the file. |
 | `POST /v1/files/batch` | `{"ops": [...]}`: up to 64 operations, `put_url`, `del`, `move`, `copy`, `exists`, `stat`. |
+| `POST /v1/files/sign` | `{"paths": [...], "expires_in"}`: read links. With `{"rules": [...], "server", "label", "expires_in", "limits": {"per_minute", "concurrent"}}`: a [file token](#links-that-let-others-in-file-tokens), answered as `{token, id, expires_at, server, url}`. |
+| `GET /v1/file-tokens/<id>/stats` | How often a token was used and refused since the platform started. |
+
+With a plain file token, no key: `GET`, `HEAD`, `PUT` and `DELETE` on `https://files.runapps.ai/f/<token>/<path>`, and `GET …/f/<token>/<folder>/?list&cursor=&limit=`. `PUT` honours `Content-Type`, `If-Match` and `If-None-Match: *`.
 
 A file object has `path`, `size`, `content_type`, `etag`, `last_modified` and `url`.
 

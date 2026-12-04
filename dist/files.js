@@ -266,6 +266,35 @@ export class FilesService {
         return out;
     }
     /**
+     * Sign a token that lets whoever holds it reach some of this user's
+     * files in this app: the paths its rules name, and nothing else. What
+     * they write is stored in this user's files and counts as this user's
+     * storage. Nothing is stored for the token; it ends when it expires, or
+     * for every token this user signed for the app at once ("Revoke links"
+     * on the RunApps home screen, or removing the app).
+     *
+     *   // A drop box: anyone with the link can add files, not read them.
+     *   const t = await client.files.sign({ rules: [{ create: "inbox/" }], expiresIn: 86400 });
+     *   // PUT `${t.url}/inbox/<name>` with the file as the body
+     */
+    async sign(opts) {
+        const body = { rules: opts.rules };
+        if (opts.server)
+            body.server = true;
+        if (opts.label)
+            body.label = opts.label;
+        if (opts.expiresIn)
+            body.expires_in = Math.floor(opts.expiresIn);
+        if (opts.limits)
+            body.limits = { per_minute: opts.limits.perMinute, concurrent: opts.limits.concurrent };
+        return this.run("files.sign", async () => this.transport.postJSON((await this.base()) + "/sign", body, opts.signal ? { signal: opts.signal } : undefined));
+    }
+    /** How often a token was used and refused since the platform last started (kept in memory only). */
+    async tokenStats(id, init) {
+        const base = this.project ? "/v1/p/" + encodeURIComponent(this.project) + "/file-tokens/" : "/v1/file-tokens/";
+        return this.transport.getJSON(base + encodeURIComponent(id) + "/stats", init);
+    }
+    /**
      * Ask the gateway to fetch `srcURL` and store the body at `path`.
      * Saves a round trip vs downloading then re-uploading.  `srcURL`
      * must be a public http(s) URL (private/loopback hosts rejected).

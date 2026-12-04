@@ -240,6 +240,10 @@ export type {
   PutFromURLOptions as FilePutFromURLOptions,
   BatchOp as FileBatchOp,
   BatchResult as FileBatchResult,
+  FileTokenRule,
+  FileTokenOptions,
+  FileToken,
+  FileTokenStats,
 } from "./files.js";
 
 // Embeddings

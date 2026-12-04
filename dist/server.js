@@ -149,11 +149,17 @@ export class ServerService {
      * Request one of the app's routes. The user's token goes along when the
      * client already holds one, so a route with `auth: "optional"` knows the
      * user and a public one works signed out; `auth: true` signs the user in
-     * first (for a route declared `auth: "required"`).
+     * first (for a route declared `auth: "required"`). `token` sends a file
+     * token (`client.files.sign`) as `X-RunApps-Token`, for a route declared
+     * `auth: "token"`; then no user token goes along.
      */
     async fetch(path, init = {}) {
-        const { auth, headers, ...rest } = init;
+        const { auth, token: fileToken, headers, ...rest } = init;
         const h = new Headers(headers);
+        if (fileToken) {
+            h.set("X-RunApps-Token", fileToken);
+            return fetch(this.url(path), { ...rest, headers: h });
+        }
         const token = auth ? await this.transport.bearerToken() : this.transport.heldToken();
         if (token && !h.has("Authorization"))
             h.set("Authorization", `Bearer ${token}`);

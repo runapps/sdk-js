@@ -95,6 +95,59 @@ export interface PutFromURLOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * One rule of a file token: one permission on a file, or on a folder when
+ * the path ends in `/` (everything below it). `create` only makes new
+ * files (an existing one answers 409); `write` also overwrites, and
+ * implies read and create; `remove` deletes.
+ */
+export type FileTokenRule =
+  | { read: string }
+  | { create: string }
+  | { write: string }
+  | { remove: string };
+
+export interface FileTokenOptions {
+  /** Up to 8 rules. Paths are in this user's files for this app; `_public/` cannot be named. */
+  rules: FileTokenRule[];
+  /**
+   * A server token: honoured only by this app's own server functions (a
+   * route declared `"auth": "token"`, through `ctx.files`), never by a
+   * browser or script that holds it. Put it in a link, and check in the
+   * function what the link may do. Default false: a plain token, usable by
+   * anyone who holds it at its `url`.
+   */
+  server?: boolean;
+  /** Up to 32 characters, readable in a function as `ctx.token.label` (e.g. the link's id). */
+  label?: string;
+  /**
+   * Seconds. A plain token lasts at most 7 days (also the default). A
+   * server token may pass 0 or leave it out: it lasts until revoked.
+   */
+  expiresIn?: number;
+  /** Requests a minute (default 120, at most 600) and at once (default 10, at most 20). */
+  limits?: { perMinute?: number; concurrent?: number };
+  signal?: AbortSignal;
+}
+
+export interface FileToken {
+  /** The token: `t2.…`, a few hundred characters. Keep it in the signer's own files to show the link again. */
+  token: string;
+  /** Its id (16 hex), for `tokenStats`. */
+  id: string;
+  /** ISO time, or null for a server token that does not expire. */
+  expires_at: string | null;
+  server: boolean;
+  /** `https://files.runapps.ai/f/<token>`: append `/<path>` (or `/<folder>/?list`) for a plain token. */
+  url: string;
+}
+
+export interface FileTokenStats {
+  calls: number;
+  refused: number;
+  since: string | null;
+}
+
 export type BatchOp =
   | { op: "put_url"; path: string; src_url: string; content_type?: string; if_none_match?: boolean; if_match?: string }
   | { op: "del"; path: string }
@@ -395,6 +448,37 @@ export class FilesService {
       out[p] = opts?.download ? u + (u.includes("?") ? "&" : "?") + "download=1" : u;
     }
     return out;
+  }
+
+  /**
+   * Sign a token that lets whoever holds it reach some of this user's
+   * files in this app: the paths its rules name, and nothing else. What
+   * they write is stored in this user's files and counts as this user's
+   * storage. Nothing is stored for the token; it ends when it expires, or
+   * for every token this user signed for the app at once ("Revoke links"
+   * on the RunApps home screen, or removing the app).
+   *
+   *   // A drop box: anyone with the link can add files, not read them.
+   *   const t = await client.files.sign({ rules: [{ create: "inbox/" }], expiresIn: 86400 });
+   *   // PUT `${t.url}/inbox/<name>` with the file as the body
+   */
+  async sign(opts: FileTokenOptions): Promise<FileToken> {
+    const body: Record<string, unknown> = { rules: opts.rules };
+    if (opts.server) body.server = true;
+    if (opts.label) body.label = opts.label;
+    if (opts.expiresIn) body.expires_in = Math.floor(opts.expiresIn);
+    if (opts.limits) body.limits = { per_minute: opts.limits.perMinute, concurrent: opts.limits.concurrent };
+    return this.run("files.sign", async () => this.transport.postJSON<FileToken>(
+      (await this.base()) + "/sign",
+      body,
+      opts.signal ? { signal: opts.signal } : undefined,
+    ));
+  }
+
+  /** How often a token was used and refused since the platform last started (kept in memory only). */
+  async tokenStats(id: string, init?: { signal?: AbortSignal }): Promise<FileTokenStats> {
+    const base = this.project ? "/v1/p/" + encodeURIComponent(this.project) + "/file-tokens/" : "/v1/file-tokens/";
+    return this.transport.getJSON<FileTokenStats>(base + encodeURIComponent(id) + "/stats", init);
   }
 
   /**

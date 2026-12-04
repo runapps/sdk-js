@@ -97,10 +97,13 @@ export declare class ServerService {
      * Request one of the app's routes. The user's token goes along when the
      * client already holds one, so a route with `auth: "optional"` knows the
      * user and a public one works signed out; `auth: true` signs the user in
-     * first (for a route declared `auth: "required"`).
+     * first (for a route declared `auth: "required"`). `token` sends a file
+     * token (`client.files.sign`) as `X-RunApps-Token`, for a route declared
+     * `auth: "token"`; then no user token goes along.
      */
     fetch(path: string, init?: RequestInit & {
         auth?: boolean;
+        token?: string;
     }): Promise<Response>;
 }
 //# sourceMappingURL=server.d.ts.map

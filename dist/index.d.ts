@@ -36,7 +36,7 @@ export type { Me } from "./client.js";
 export type { AssetVerifyResult } from "./assets.js";
 export { AssetsService } from "./assets.js";
 export { encodeImageUrl, decodeMediaUrl } from "./media.js";
-export type { FileObject, FileListResult, PutOptions as FilePutOptions, SignOptions as FileSignOptions, ListOptions as FileListOptions, PutFromURLOptions as FilePutFromURLOptions, BatchOp as FileBatchOp, BatchResult as FileBatchResult, } from "./files.js";
+export type { FileObject, FileListResult, PutOptions as FilePutOptions, SignOptions as FileSignOptions, ListOptions as FileListOptions, PutFromURLOptions as FilePutFromURLOptions, BatchOp as FileBatchOp, BatchResult as FileBatchResult, FileTokenRule, FileTokenOptions, FileToken, FileTokenStats, } from "./files.js";
 export type { EmbeddingsParams, Embedding, EmbeddingsUsage, EmbeddingsResponse, } from "./embeddings.js";
 export { ToolsService, WebService } from "./tools.js";
 export type { PlatformTool, PlatformToolName, PlatformToolResult, PlatformToolCallEvent, PlatformToolsOption, WebSearchResult, WebSearchData, WebPage, } from "./tools.js";

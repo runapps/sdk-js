@@ -77,6 +77,62 @@ export interface PutFromURLOptions {
     ifMatch?: string;
     signal?: AbortSignal;
 }
+/**
+ * One rule of a file token: one permission on a file, or on a folder when
+ * the path ends in `/` (everything below it). `create` only makes new
+ * files (an existing one answers 409); `write` also overwrites, and
+ * implies read and create; `remove` deletes.
+ */
+export type FileTokenRule = {
+    read: string;
+} | {
+    create: string;
+} | {
+    write: string;
+} | {
+    remove: string;
+};
+export interface FileTokenOptions {
+    /** Up to 8 rules. Paths are in this user's files for this app; `_public/` cannot be named. */
+    rules: FileTokenRule[];
+    /**
+     * A server token: honoured only by this app's own server functions (a
+     * route declared `"auth": "token"`, through `ctx.files`), never by a
+     * browser or script that holds it. Put it in a link, and check in the
+     * function what the link may do. Default false: a plain token, usable by
+     * anyone who holds it at its `url`.
+     */
+    server?: boolean;
+    /** Up to 32 characters, readable in a function as `ctx.token.label` (e.g. the link's id). */
+    label?: string;
+    /**
+     * Seconds. A plain token lasts at most 7 days (also the default). A
+     * server token may pass 0 or leave it out: it lasts until revoked.
+     */
+    expiresIn?: number;
+    /** Requests a minute (default 120, at most 600) and at once (default 10, at most 20). */
+    limits?: {
+        perMinute?: number;
+        concurrent?: number;
+    };
+    signal?: AbortSignal;
+}
+export interface FileToken {
+    /** The token: `t2.…`, a few hundred characters. Keep it in the signer's own files to show the link again. */
+    token: string;
+    /** Its id (16 hex), for `tokenStats`. */
+    id: string;
+    /** ISO time, or null for a server token that does not expire. */
+    expires_at: string | null;
+    server: boolean;
+    /** `https://files.runapps.ai/f/<token>`: append `/<path>` (or `/<folder>/?list`) for a plain token. */
+    url: string;
+}
+export interface FileTokenStats {
+    calls: number;
+    refused: number;
+    since: string | null;
+}
 export type BatchOp = {
     op: "put_url";
     path: string;
@@ -254,6 +310,23 @@ export declare class FilesService {
     url(path: string, opts?: SignOptions): Promise<string>;
     /** Signed links for several paths at once (up to 200): `{ path: url }`. */
     urls(paths: string[], opts?: SignOptions): Promise<Record<string, string>>;
+    /**
+     * Sign a token that lets whoever holds it reach some of this user's
+     * files in this app: the paths its rules name, and nothing else. What
+     * they write is stored in this user's files and counts as this user's
+     * storage. Nothing is stored for the token; it ends when it expires, or
+     * for every token this user signed for the app at once ("Revoke links"
+     * on the RunApps home screen, or removing the app).
+     *
+     *   // A drop box: anyone with the link can add files, not read them.
+     *   const t = await client.files.sign({ rules: [{ create: "inbox/" }], expiresIn: 86400 });
+     *   // PUT `${t.url}/inbox/<name>` with the file as the body
+     */
+    sign(opts: FileTokenOptions): Promise<FileToken>;
+    /** How often a token was used and refused since the platform last started (kept in memory only). */
+    tokenStats(id: string, init?: {
+        signal?: AbortSignal;
+    }): Promise<FileTokenStats>;
     /**
      * Ask the gateway to fetch `srcURL` and store the body at `path`.
      * Saves a round trip vs downloading then re-uploading.  `srcURL`
