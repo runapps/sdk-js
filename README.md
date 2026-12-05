@@ -731,6 +731,41 @@ Keep in mind:
 - Writes made inside a Web Worker are not observed.
 - The badge shows the state: blue pulse while syncing, amber when offline or retrying, and the popover lists pending changes and the last sync time.
 
+## Keeping the screen on
+
+A phone that locks its screen suspends the page: a streaming reply is cut off where it was (and billed for what it had produced), a realtime voice session closes, an upload stops. So while the app is doing such work the SDK holds a screen wake lock, and lets it go a minute after the last of it ended. It is **on by default** wherever the browser has the Screen Wake Lock API (Chrome and Edge 84+, Safari 16.4+, Firefox 126+); elsewhere, and when the device refuses (power saving), nothing changes.
+
+```ts
+const client = new RunApps();                              // on
+new RunApps({ keepAwake: false });                         // off
+new RunApps({ keepAwake: { graceMs: 30_000, maxWaitMs: 120_000 } });
+new RunApps({ keepAwake: { auto: false } });               // only what the app holds itself
+```
+
+What keeps the screen on:
+
+| While | For how long |
+|---|---|
+| a reply streams (`chat.stream`, every round of a tool loop), a realtime session is open | until it ends |
+| any other model or tool call runs, `generateAsync` / `speechAsync` / `transcribeAsync` wait for their job | until it ends, at most `maxWaitMs` (5 min) after it began or the user last touched the page |
+| a job is polled (`video.wait`, `video.getStatus`, `image.getAsyncStatus`) | 30 s per poll, under the same limit |
+| a file call is still running after 2 s (an upload) | until it ends |
+| the app holds it: `client.keepAwake.hold()` | until released |
+
+After the last of these the screen stays on for `graceMs` (1 min) more, which covers the pause between an agent's rounds and leaves time to read the answer; file calls get no such minute, so an app that saves by itself still lets the phone sleep. The five-minute limit is there because a job runs on the gateway whether the screen is on or not — a locked phone only shows the result later — and a touch or a key starts it again.
+
+For work of the app's own that must not be interrupted (an export, a long computation in the page):
+
+```ts
+const release = client.keepAwake.hold();        // or hold({ maxMs: 600_000 })
+try { await exportVideo(); } finally { release(); }
+
+client.keepAwake.supported;  // can this browser keep the screen on
+client.keepAwake.active;     // is it being kept on now
+```
+
+What it cannot do: a page in the background loses the lock (the SDK asks again when the page is shown, if work is still going on), and nothing stops the user from locking the phone or switching apps. For work that must survive that, use an async job and keep its id (`submitGenerate` + `getAsyncStatus`, `video.generate` + `wait`), or a [server function](#server-functions).
+
 ## Models
 
 ```ts
@@ -1023,6 +1058,8 @@ Every call takes `{ signal }` for cancellation.
 Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.auth`.
 
 Sync: `client.sync.status()`, `now()`, `pause()`, `resume()`; option `sync`; events `sync:state`, `db:change`.
+
+Screen: `client.keepAwake.hold()`, `supported`, `active`; option `keepAwake`.
 
 Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`, `describeRules`, `getOptionsSchema` (deprecated), `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
 

@@ -22,10 +22,20 @@ export {
   type RequestStreamDeltaEvent,
   type RequestEndEvent,
   type RequestErrorEvent,
+  type JobPollEvent,
   type SDKEventMap,
   type SDKCapability,
   type Unsubscribe,
 } from "./events.js";
+// The screen wake lock held while the app works (client.keepAwake).
+export {
+  KeepAwake,
+  type KeepAwakeOptions,
+  type KeepAwakeHoldOptions,
+  type KeepAwakeHandle,
+  type KeepAwakeEnv,
+  type WakeLockSentinelLike,
+} from "./keep-awake.js";
 export {
   ActivityTracker,
   type ActiveCall,

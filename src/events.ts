@@ -125,11 +125,22 @@ export interface DbChangeEvent {
   source: "remote" | "tab";
 }
 
+/** Fired by each status poll of an async job (`image.getAsyncStatus`,
+ *  `video.getStatus`), whoever drives the loop. Not a call of its own:
+ *  the badge ignores it; `client.keepAwake` reads it as a sign that
+ *  someone is waiting for the job. */
+export interface JobPollEvent {
+  /** The job's id. */
+  id: string;
+  capability: SDKCapability;
+}
+
 export interface SDKEventMap {
   "request:start": RequestStartEvent;
   "request:streamDelta": RequestStreamDeltaEvent;
   "request:end": RequestEndEvent;
   "request:error": RequestErrorEvent;
+  "job:poll": JobPollEvent;
   "sync:state": SyncStateEvent;
   "db:change": DbChangeEvent;
 }

@@ -29,6 +29,7 @@ __export(src_exports, {
   BrowserAuth: () => BrowserAuth,
   Client: () => RunApps,
   FilesRemote: () => FilesRemote,
+  KeepAwake: () => KeepAwake,
   RealtimeSession: () => RealtimeSession,
   RunApps: () => RunApps,
   RunJobs: () => RunApps,
@@ -1255,6 +1256,7 @@ var ImageService = class {
    * give a server-truth elapsed reading regardless of client clock skew.
    */
   async getAsyncStatus(id, init) {
+    this.events.emit("job:poll", { id, capability: "image_generation" });
     return this.transport.getJSON(
       `/v1/async/images/generations/${encodeURIComponent(id)}`,
       init
@@ -2119,6 +2121,7 @@ var VideoService = class {
   }
   /** Fetch the current status of a task. */
   async getStatus(taskID, init) {
+    this.events.emit("job:poll", { id: taskID, capability: "video_generation" });
     return this.transport.getJSON(
       `/v1/videos/generations/${encodeURIComponent(taskID)}`,
       init
@@ -8215,6 +8218,197 @@ var FilesRemote = class {
   }
 };
 
+// src/keep-awake.ts
+var DEFAULT_GRACE_MS = 6e4;
+var DEFAULT_MAX_WAIT_MS = 3e5;
+var POLL_HOLD_MS = 3e4;
+var FILE_DELAY_MS = 2e3;
+var RETRY_AFTER_MS = 5e3;
+var MAX_TIMER_MS = 2147e6;
+function browserEnv() {
+  if (typeof document === "undefined" || typeof navigator === "undefined") return null;
+  const wl = navigator.wakeLock;
+  const target = typeof window !== "undefined" ? window : document;
+  return {
+    wakeLock: wl && typeof wl.request === "function" ? wl : void 0,
+    visible: () => document.visibilityState === "visible",
+    onVisibility: (cb) => document.addEventListener("visibilitychange", cb),
+    onInteraction: (cb) => {
+      const o = { capture: true, passive: true };
+      target.addEventListener("pointerdown", cb, o);
+      target.addEventListener("keydown", cb, o);
+    },
+    now: () => Date.now(),
+    setTimeout: (cb, ms) => setTimeout(cb, ms),
+    clearTimeout: (t) => clearTimeout(t)
+  };
+}
+var KeepAwake = class {
+  constructor(events, options = {}, env = browserEnv()) {
+    __publicField(this, "supported");
+    __publicField(this, "env");
+    __publicField(this, "graceMs");
+    __publicField(this, "maxWaitMs");
+    __publicField(this, "holds", /* @__PURE__ */ new Map());
+    __publicField(this, "fileTimers", /* @__PURE__ */ new Map());
+    __publicField(this, "unsubs", []);
+    __publicField(this, "graceUntil", 0);
+    __publicField(this, "lastInteraction", 0);
+    __publicField(this, "sentinel", null);
+    __publicField(this, "requesting", false);
+    __publicField(this, "refusedAt", -Infinity);
+    __publicField(this, "timer", null);
+    __publicField(this, "seq", 0);
+    __publicField(this, "disposed", false);
+    this.env = env;
+    this.supported = !!env?.wakeLock;
+    this.graceMs = nonNegative(options.graceMs, DEFAULT_GRACE_MS);
+    this.maxWaitMs = nonNegative(options.maxWaitMs, DEFAULT_MAX_WAIT_MS);
+    if (!this.supported || !env) return;
+    env.onVisibility(() => this.evaluate());
+    env.onInteraction(() => {
+      this.lastInteraction = env.now();
+      if (this.holds.size > 0 && !this.sentinel) this.evaluate();
+    });
+    if (!events || options.auto === false) return;
+    this.unsubs.push(
+      events.on("request:start", (e) => {
+        if (e.capability === "files") {
+          this.fileTimers.set(
+            e.id,
+            env.setTimeout(() => {
+              this.fileTimers.delete(e.id);
+              this.add(e.id, { maxMs: this.maxWaitMs });
+            }, FILE_DELAY_MS)
+          );
+          return;
+        }
+        this.add(e.id, e.streaming ? {} : { maxMs: this.maxWaitMs });
+      }),
+      events.on("request:end", (e) => this.settle(e.id, e.capability !== "files")),
+      events.on("request:error", (e) => this.settle(e.id, e.capability !== "files")),
+      events.on("job:poll", (e) => {
+        const key = "poll:" + e.capability + ":" + e.id;
+        const now = env.now();
+        const prev = this.holds.get(key);
+        this.holds.set(key, { startedAt: prev ? prev.startedAt : now, maxMs: this.maxWaitMs, expiresAt: now + POLL_HOLD_MS });
+        this.evaluate();
+      })
+    );
+  }
+  get active() {
+    return this.sentinel !== null;
+  }
+  hold(opts = {}) {
+    if (!this.supported || this.disposed) return () => {
+    };
+    const key = "hold:" + ++this.seq;
+    this.add(key, typeof opts.maxMs === "number" && opts.maxMs > 0 ? { maxMs: opts.maxMs } : {});
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.settle(key, true);
+    };
+  }
+  /** Stop: release the lock and listen to nothing more. */
+  dispose() {
+    this.disposed = true;
+    for (const u of this.unsubs.splice(0)) u();
+    for (const t of this.fileTimers.values()) this.env?.clearTimeout(t);
+    this.fileTimers.clear();
+    this.holds.clear();
+    this.graceUntil = 0;
+    this.evaluate();
+  }
+  add(key, h) {
+    if (!this.env || this.disposed) return;
+    this.holds.set(key, { startedAt: this.env.now(), ...h });
+    this.evaluate();
+  }
+  settle(key, grace) {
+    if (!this.env) return;
+    const t = this.fileTimers.get(key);
+    if (t !== void 0) {
+      this.env.clearTimeout(t);
+      this.fileTimers.delete(key);
+    }
+    if (!this.holds.delete(key)) return;
+    if (grace) this.graceUntil = Math.max(this.graceUntil, this.env.now() + this.graceMs);
+    this.evaluate();
+  }
+  /** Until when the screen is wanted on; Infinity while open-ended work runs. */
+  wantedUntil(now) {
+    let until = this.graceUntil;
+    for (const [key, h] of this.holds) {
+      if (h.expiresAt !== void 0 && h.expiresAt <= now) {
+        this.holds.delete(key);
+        continue;
+      }
+      let u = h.expiresAt ?? Infinity;
+      if (h.maxMs !== void 0) u = Math.min(u, Math.max(h.startedAt, this.lastInteraction) + h.maxMs);
+      if (u > until) until = u;
+    }
+    return until;
+  }
+  evaluate() {
+    const env = this.env;
+    if (!env) return;
+    if (this.timer !== null) {
+      env.clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const now = env.now();
+    const until = this.disposed ? 0 : this.wantedUntil(now);
+    if (until > now && env.visible()) {
+      this.acquire(now);
+      if (until !== Infinity) {
+        this.timer = env.setTimeout(() => {
+          this.timer = null;
+          this.evaluate();
+        }, Math.min(until - now + 5, MAX_TIMER_MS));
+      }
+      return;
+    }
+    const s = this.sentinel;
+    if (s) {
+      this.sentinel = null;
+      s.release().catch(() => {
+      });
+    }
+  }
+  acquire(now) {
+    const wl = this.env?.wakeLock;
+    if (!wl || this.sentinel || this.requesting || now - this.refusedAt < RETRY_AFTER_MS) return;
+    this.requesting = true;
+    let p;
+    try {
+      p = wl.request("screen");
+    } catch {
+      this.requesting = false;
+      this.refusedAt = now;
+      return;
+    }
+    p.then(
+      (s) => {
+        this.requesting = false;
+        this.sentinel = s;
+        s.addEventListener?.("release", () => {
+          if (this.sentinel === s) this.sentinel = null;
+        });
+        this.evaluate();
+      },
+      () => {
+        this.requesting = false;
+        this.refusedAt = this.env ? this.env.now() : now;
+      }
+    );
+  }
+};
+function nonNegative(v, fallback) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
+}
+
 // src/client.ts
 var DEFAULT_BASE_URL = "https://www.runapps.ai";
 var RunApps = class {
@@ -8274,6 +8468,15 @@ var RunApps = class {
      * returned closure is the unsubscribe.
      */
     __publicField(this, "events", new SDKEvents());
+    /**
+     * The screen wake lock the SDK holds while the app works (see
+     * `ClientOptions.keepAwake`). `hold()` keeps the screen on for work of
+     * the app's own — an export, a long computation — until the function
+     * it returns is called; `supported` and `active` say whether the
+     * browser can and whether the screen is being kept on now. Where the
+     * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
+     */
+    __publicField(this, "keepAwake");
     const provider = options.authProvider ?? (!options.apiKey && !options.apiKeyResolver && typeof window !== "undefined" ? "runapps" : "static");
     let apiKeyResolver = options.apiKeyResolver;
     let baseURL = options.baseURL;
@@ -8333,6 +8536,8 @@ var RunApps = class {
     this.shared = new SharedService(transport, this.files, options.project);
     this.server = new ServerService(transport, options.project);
     this.transport = transport;
+    this.keepAwake = options.keepAwake === false ? { supported: false, active: false, hold: () => () => {
+    } } : new KeepAwake(this.events, typeof options.keepAwake === "object" ? options.keepAwake : {});
     const wantSync = options.sync ?? this.auth !== null;
     if (wantSync && typeof indexedDB !== "undefined" && this.auth) {
       const auth = this.auth;

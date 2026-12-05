@@ -14,6 +14,8 @@ export { RunApps, RunApps as Client, RunApps as RunJobs } from "./client.js";
 // stream into the snapshot the badge reads each frame; exported
 // alongside the bus so power users can build their own status UI.
 export { SDKEvents, newRequestId, } from "./events.js";
+// The screen wake lock held while the app works (client.keepAwake).
+export { KeepAwake, } from "./keep-awake.js";
 export { ActivityTracker, } from "./activity-tracker.js";
 export { BrowserAuth } from "./browser-auth.js";
 // App handoff between apps (client.apps).

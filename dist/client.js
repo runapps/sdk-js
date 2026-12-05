@@ -15,6 +15,7 @@ import { ServerService } from "./server.js";
 import { ToolsService, WebService } from "./tools.js";
 import { FilesRemote, SyncEngine } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
+import { KeepAwake } from "./keep-awake.js";
 // The platform, not the bare gateway: personal rk_ keys are checked and
 // billed by www.runapps.ai, which forwards to the gateway. api.runapps.ai
 // only knows the gateway's own keys.
@@ -98,6 +99,15 @@ export class RunApps {
      * returned closure is the unsubscribe.
      */
     events = new SDKEvents();
+    /**
+     * The screen wake lock the SDK holds while the app works (see
+     * `ClientOptions.keepAwake`). `hold()` keeps the screen on for work of
+     * the app's own — an export, a long computation — until the function
+     * it returns is called; `supported` and `active` say whether the
+     * browser can and whether the screen is being kept on now. Where the
+     * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
+     */
+    keepAwake;
     constructor(options = {}) {
         // With no key and no explicit authProvider, a browser client uses the
         // platform sign-in: `new RunApps()` is all an app needs. Elsewhere
@@ -184,6 +194,10 @@ export class RunApps {
         this.shared = new SharedService(transport, this.files, options.project);
         this.server = new ServerService(transport, options.project);
         this.transport = transport;
+        this.keepAwake =
+            options.keepAwake === false
+                ? { supported: false, active: false, hold: () => () => { } }
+                : new KeepAwake(this.events, typeof options.keepAwake === "object" ? options.keepAwake : {});
         // Sync: an app on RunApps gets it unless it says no. It
         // stores under the signed-in user, so only browser sign-in mode has
         // someone to sync for.

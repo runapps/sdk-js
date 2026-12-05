@@ -14,6 +14,7 @@ import { ServerService } from "./server.js";
 import { ToolsService, WebService } from "./tools.js";
 import { type SyncOptions, type SyncState } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
+import { type KeepAwakeHandle, type KeepAwakeOptions } from "./keep-awake.js";
 /**
  * Auth strategy.
  *
@@ -116,6 +117,18 @@ export interface ClientOptions {
      * See `client.sync`.
      */
     sync?: boolean | SyncOptions;
+    /**
+     * Keep the screen on while the app works. **On by default** in a
+     * browser that can (the Screen Wake Lock API): while a reply streams,
+     * a realtime session is open, a job is being waited for or a file
+     * uploads, the SDK holds a screen wake lock, and lets it go a minute
+     * after the last of them ends — so a phone does not lock in the middle
+     * of a reply and cut it off. Waits that survive a sleeping screen (a
+     * polled job) hold it for five minutes at most. Pass `false` to turn
+     * it off, or options to change the times or keep only
+     * `client.keepAwake.hold()`. See `client.keepAwake`.
+     */
+    keepAwake?: boolean | KeepAwakeOptions;
 }
 /**
  * Top-level RunApps SDK client.  Construct once, share across services.
@@ -203,6 +216,15 @@ export declare class RunApps {
      * returned closure is the unsubscribe.
      */
     readonly events: SDKEvents;
+    /**
+     * The screen wake lock the SDK holds while the app works (see
+     * `ClientOptions.keepAwake`). `hold()` keeps the screen on for work of
+     * the app's own — an export, a long computation — until the function
+     * it returns is called; `supported` and `active` say whether the
+     * browser can and whether the screen is being kept on now. Where the
+     * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
+     */
+    readonly keepAwake: KeepAwakeHandle;
     constructor(options?: ClientOptions);
     /** Force a redirect to the runapps.ai grant page.  No-op in static
      *  auth mode or in Node. */

@@ -25,6 +25,7 @@ export class VideoService {
     }
     /** Fetch the current status of a task. */
     async getStatus(taskID, init) {
+        this.events.emit("job:poll", { id: taskID, capability: "video_generation" });
         return this.transport.getJSON(`/v1/videos/generations/${encodeURIComponent(taskID)}`, init);
     }
     /**

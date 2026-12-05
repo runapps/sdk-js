@@ -347,6 +347,7 @@ export class ImageService {
     id: string,
     init?: { signal?: AbortSignal },
   ): Promise<AsyncImageJob> {
+    this.events.emit("job:poll", { id, capability: "image_generation" });
     return this.transport.getJSON<AsyncImageJob>(
       `/v1/async/images/generations/${encodeURIComponent(id)}`,
       init,

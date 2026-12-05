@@ -15,6 +15,7 @@ import { ServerService } from "./server.js";
 import { ToolsService, WebService } from "./tools.js";
 import { FilesRemote, SyncEngine, type SyncOptions, type SyncState } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
+import { KeepAwake, type KeepAwakeHandle, type KeepAwakeOptions } from "./keep-awake.js";
 
 // The platform, not the bare gateway: personal rk_ keys are checked and
 // billed by www.runapps.ai, which forwards to the gateway. api.runapps.ai
@@ -126,6 +127,18 @@ export interface ClientOptions {
    * See `client.sync`.
    */
   sync?: boolean | SyncOptions;
+  /**
+   * Keep the screen on while the app works. **On by default** in a
+   * browser that can (the Screen Wake Lock API): while a reply streams,
+   * a realtime session is open, a job is being waited for or a file
+   * uploads, the SDK holds a screen wake lock, and lets it go a minute
+   * after the last of them ends — so a phone does not lock in the middle
+   * of a reply and cut it off. Waits that survive a sleeping screen (a
+   * polled job) hold it for five minutes at most. Pass `false` to turn
+   * it off, or options to change the times or keep only
+   * `client.keepAwake.hold()`. See `client.keepAwake`.
+   */
+  keepAwake?: boolean | KeepAwakeOptions;
 }
 
 /**
@@ -209,6 +222,16 @@ export class RunApps {
    * returned closure is the unsubscribe.
    */
   readonly events: SDKEvents = new SDKEvents();
+
+  /**
+   * The screen wake lock the SDK holds while the app works (see
+   * `ClientOptions.keepAwake`). `hold()` keeps the screen on for work of
+   * the app's own — an export, a long computation — until the function
+   * it returns is called; `supported` and `active` say whether the
+   * browser can and whether the screen is being kept on now. Where the
+   * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
+   */
+  readonly keepAwake: KeepAwakeHandle;
 
   constructor(options: ClientOptions = {}) {
     // With no key and no explicit authProvider, a browser client uses the
@@ -307,6 +330,11 @@ export class RunApps {
     this.shared = new SharedService(transport, this.files, options.project);
     this.server = new ServerService(transport, options.project);
     this.transport = transport;
+
+    this.keepAwake =
+      options.keepAwake === false
+        ? { supported: false, active: false, hold: () => () => {} }
+        : new KeepAwake(this.events, typeof options.keepAwake === "object" ? options.keepAwake : {});
 
     // Sync: an app on RunApps gets it unless it says no. It
     // stores under the signed-in user, so only browser sign-in mode has

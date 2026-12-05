@@ -222,6 +222,7 @@ export class VideoService {
     taskID: string,
     init?: { signal?: AbortSignal },
   ): Promise<VideoStatus> {
+    this.events.emit("job:poll", { id: taskID, capability: "video_generation" });
     return this.transport.getJSON<VideoStatus>(
       `/v1/videos/generations/${encodeURIComponent(taskID)}`,
       init,

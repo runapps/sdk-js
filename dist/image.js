@@ -115,6 +115,7 @@ export class ImageService {
      * give a server-truth elapsed reading regardless of client clock skew.
      */
     async getAsyncStatus(id, init) {
+        this.events.emit("job:poll", { id, capability: "image_generation" });
         return this.transport.getJSON(`/v1/async/images/generations/${encodeURIComponent(id)}`, init);
     }
     /**
