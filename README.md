@@ -747,8 +747,8 @@ What keeps the screen on:
 | While | For how long |
 |---|---|
 | a reply streams (`chat.stream`, every round of a tool loop), a realtime session is open | until it ends |
-| any other model or tool call runs, `generateAsync` / `speechAsync` / `transcribeAsync` wait for their job | until it ends, at most `maxWaitMs` (5 min) after it began or the user last touched the page |
-| a job is polled (`video.wait`, `video.getStatus`, `image.getAsyncStatus`) | 30 s per poll, under the same limit |
+| any other model or tool call runs, `generateAsync` / `editAsync` / `speechAsync` / `transcribeAsync` wait for their job | until it ends, at most `maxWaitMs` (5 min) after it began or the user last touched the page |
+| a job is polled (`video.wait`, `video.getStatus`, `image.getAsyncStatus`, `image.getAsyncEditStatus`) | 30 s per poll, under the same limit |
 | a file call is still running after 2 s (an upload) | until it ends |
 | the app holds it: `client.keepAwake.hold()` | until released |
 
@@ -813,7 +813,8 @@ const img = await client.image.generate("MiniMax Image-01", {
   reference_image_urls: ["https://…"],
 });
 await client.image.edit("GPT Image", { image: { data: bytes, filename: "photo.png" }, prompt: "add a party hat" });
-// generateAsync, or submitGenerate + getAsyncStatus, for jobs longer than about 100 s.
+// generateAsync / editAsync, or submitGenerate + getAsyncStatus, for jobs longer than about 100 s.
+// A job the gateway's restart cut off ends "failed" (not charged; submit it again).
 // onProgress gets { progress (0-100, 0 = unknown), eta_s?, stage? } whenever they change.
 // Every async poll (images, audio, video.wait) retries network errors, 5xx and 429 up to 5 times
 // or 60 s; the submit is never retried. If it gives up, err.jobId names the job, still running.
@@ -1044,7 +1045,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.chat` | `create`, `stream`, `structured` |
 | `client.models` | `list` |
 | `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteMany`, `move`, `copy`, `batch` |
-| `client.image` | `generate`, `edit`, `generateAsync`, `submitGenerate`, `getAsyncStatus` |
+| `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `getAsyncStatus`, `getAsyncEditStatus` |
 | `client.audio` | `speech`, `speechAsync`, `transcribe`, `transcribeAsync` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |
 | `client.video` | `generate`, `getStatus`, `wait`, `getContent` |

@@ -142,12 +142,19 @@ export interface AsyncImageJob {
      *  "denoising, step 16 of 40" — only when the model reports it. */
     stage?: string;
 }
-/** What `generateAsync()`'s `onProgress` receives. */
+/** What `generateAsync()` / `editAsync()`'s `onProgress` receives. */
 export interface AsyncImageProgress {
     /** Whole percent 0-100; 0 = unknown. See `AsyncImageJob.progress`. */
     progress: number;
     eta_s?: number;
     stage?: string;
+}
+/** Options of `generateAsync()` and `editAsync()`. */
+export interface AsyncImageInit {
+    signal?: AbortSignal;
+    /** Between polls; default 2000 ms. */
+    pollIntervalMs?: number;
+    onProgress?: (p: AsyncImageProgress) => void;
 }
 /** Minimal interface for an image / mask file passed to `edit()`. */
 export interface ImageFileInput {
@@ -207,11 +214,20 @@ export declare class ImageService {
      * carries `jobId`: the job is still running, so resume it with
      * `getAsyncStatus(jobId)`.
      */
-    generateAsync(model: string, params: ImageGenerateParams, init?: {
-        signal?: AbortSignal;
-        pollIntervalMs?: number;
-        onProgress?: (p: AsyncImageProgress) => void;
-    }): Promise<ImageResponse>;
+    generateAsync(model: string, params: ImageGenerateParams, init?: AsyncImageInit): Promise<ImageResponse>;
+    /**
+     * Async equivalent of `edit()`: submits to `/v1/async/images/edits`,
+     * polls `/v1/async/images/edits/:id` until the job ends, and resolves
+     * to the same `ImageResponse`. Use it for any edit that may take over
+     * ~100 s (GPT Image edits often do), which the sync `edit()` would
+     * lose to the origin timeout. `signal`, `pollIntervalMs`, `onProgress`
+     * and the poll retries work as in `generateAsync()`; a poll that gives
+     * up throws an error carrying `jobId`, resumable with
+     * `getAsyncStatus(jobId)`.
+     */
+    editAsync(model: string, params: ImageEditParams, init?: AsyncImageInit): Promise<ImageResponse>;
+    /** submit, then poll until the job ends; see generateAsync. */
+    private runAsync;
     /**
      * Submit-only variant of `generate()`. Returns the gateway's job
      * descriptor (`id`, `status`, `usage`) without polling. Use this
@@ -238,6 +254,10 @@ export declare class ImageService {
      * give a server-truth elapsed reading regardless of client clock skew.
      */
     getAsyncStatus(id: string, init?: {
+        signal?: AbortSignal;
+    }): Promise<AsyncImageJob>;
+    /** Single poll of an async edit job (`editAsync`); same shape as `getAsyncStatus`. */
+    getAsyncEditStatus(id: string, init?: {
         signal?: AbortSignal;
     }): Promise<AsyncImageJob>;
     /**

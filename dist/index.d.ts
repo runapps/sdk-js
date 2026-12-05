@@ -27,7 +27,7 @@ export type { Schema, FieldSchema, Constraint, ConstraintKind, Catalog, } from "
 export { getOptionsSchema, acceptsField, requiresField, allowedValuesFor, } from "./model_options.js";
 export type { ValidationError, ValidateOptions } from "./validate.js";
 export { validateRequest } from "./validate.js";
-export type { ImageGenerateParams, ImageResult, ImageUsage, ImageResponse, ImageEditParams, ImageFileInput, AsyncImageJob, AsyncImageProgress, } from "./image.js";
+export type { ImageGenerateParams, ImageResult, ImageUsage, ImageResponse, ImageEditParams, ImageFileInput, AsyncImageJob, AsyncImageProgress, AsyncImageInit, } from "./image.js";
 export type { SpeechParams, SpeechResponse, TranscribeParams, TranscribeResponse, AudioFileInput, } from "./audio.js";
 export type { RealtimeEvent, RealtimeUsage, RealtimeCloseInfo, RealtimeConnectOptions, RealtimeSpeech, SpeakSource, SpeakChunk, WebSocketLike, WebSocketConstructor, } from "./realtime.js";
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";

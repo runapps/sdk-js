@@ -150,12 +150,20 @@ export interface AsyncImageJob {
   stage?: string;
 }
 
-/** What `generateAsync()`'s `onProgress` receives. */
+/** What `generateAsync()` / `editAsync()`'s `onProgress` receives. */
 export interface AsyncImageProgress {
   /** Whole percent 0-100; 0 = unknown. See `AsyncImageJob.progress`. */
   progress: number;
   eta_s?: number;
   stage?: string;
+}
+
+/** Options of `generateAsync()` and `editAsync()`. */
+export interface AsyncImageInit {
+  signal?: AbortSignal;
+  /** Between polls; default 2000 ms. */
+  pollIntervalMs?: number;
+  onProgress?: (p: AsyncImageProgress) => void;
 }
 
 /** Minimal interface for an image / mask file passed to `edit()`. */
@@ -250,11 +258,68 @@ export class ImageService {
   async generateAsync(
     model: string,
     params: ImageGenerateParams,
-    init?: {
-      signal?: AbortSignal;
-      pollIntervalMs?: number;
-      onProgress?: (p: AsyncImageProgress) => void;
-    },
+    init?: AsyncImageInit,
+  ): Promise<ImageResponse> {
+    return wrapEvents(
+      this.events,
+      { model, capability: "image_generation" },
+      () =>
+        this.runAsync(
+          () =>
+            this.transport.postJSON<AsyncImageJob>(
+              "/v1/async/images/generations",
+              { model, ...params },
+              { signal: init?.signal },
+            ),
+          (id) => this.getAsyncStatus(id, { signal: init?.signal }),
+          "image generation failed",
+          init,
+        ),
+      (r) => ({ costUSD: r.usage?.total_cost }),
+    );
+  }
+
+  /**
+   * Async equivalent of `edit()`: submits to `/v1/async/images/edits`,
+   * polls `/v1/async/images/edits/:id` until the job ends, and resolves
+   * to the same `ImageResponse`. Use it for any edit that may take over
+   * ~100 s (GPT Image edits often do), which the sync `edit()` would
+   * lose to the origin timeout. `signal`, `pollIntervalMs`, `onProgress`
+   * and the poll retries work as in `generateAsync()`; a poll that gives
+   * up throws an error carrying `jobId`, resumable with
+   * `getAsyncStatus(jobId)`.
+   */
+  async editAsync(
+    model: string,
+    params: ImageEditParams,
+    init?: AsyncImageInit,
+  ): Promise<ImageResponse> {
+    const form = buildEditForm(model, params);
+    return wrapEvents(
+      this.events,
+      { model, capability: "image_edit" },
+      () =>
+        this.runAsync(
+          () =>
+            this.transport.postMultipart<AsyncImageJob>(
+              "/v1/async/images/edits",
+              form,
+              { signal: init?.signal },
+            ),
+          (id) => this.getAsyncEditStatus(id, { signal: init?.signal }),
+          "image edit failed",
+          init,
+        ),
+      (r) => ({ costUSD: r.usage?.total_cost }),
+    );
+  }
+
+  /** submit, then poll until the job ends; see generateAsync. */
+  private async runAsync(
+    submit: () => Promise<AsyncImageJob>,
+    status: (id: string) => Promise<AsyncImageJob>,
+    failure: string,
+    init?: AsyncImageInit,
   ): Promise<ImageResponse> {
     const interval = init?.pollIntervalMs ?? 2000;
     const signal = init?.signal;
@@ -271,37 +336,25 @@ export class ImageService {
       try {
         onProgress(p);
       } catch {
-        /* see the doc comment: never fail the job over the callback */
+        /* see generateAsync: never fail the job over the callback */
       }
     };
-    return wrapEvents(
-      this.events,
-      { model, capability: "image_generation" },
-      async () => {
-        const job = await this.transport.postJSON<AsyncImageJob>(
-          "/v1/async/images/generations",
-          { model, ...params },
-          { signal },
-        );
-        let current = job;
-        report(current);
-        while (current.status !== "succeeded" && current.status !== "failed") {
-          await sleep(interval, signal);
-          const id = current.id;
-          current = await pollWithRetry(id, () => this.getAsyncStatus(id, { signal }), signal);
-          report(current);
-        }
-        if (current.status === "failed") {
-          throw new Error(current.error ?? "image generation failed");
-        }
-        return {
-          created: current.created_at ?? Math.floor(Date.now() / 1000),
-          data: current.data ?? [],
-          usage: current.usage ?? { total_cost: 0 },
-        } satisfies ImageResponse;
-      },
-      (r) => ({ costUSD: r.usage?.total_cost }),
-    );
+    let current = await submit();
+    report(current);
+    while (current.status !== "succeeded" && current.status !== "failed") {
+      await sleep(interval, signal);
+      const id = current.id;
+      current = await pollWithRetry(id, () => status(id), signal);
+      report(current);
+    }
+    if (current.status === "failed") {
+      throw new Error(current.error ?? failure);
+    }
+    return {
+      created: current.created_at ?? Math.floor(Date.now() / 1000),
+      data: current.data ?? [],
+      usage: current.usage ?? { total_cost: 0 },
+    } satisfies ImageResponse;
   }
 
   /**
@@ -350,6 +403,18 @@ export class ImageService {
     this.events.emit("job:poll", { id, capability: "image_generation" });
     return this.transport.getJSON<AsyncImageJob>(
       `/v1/async/images/generations/${encodeURIComponent(id)}`,
+      init,
+    );
+  }
+
+  /** Single poll of an async edit job (`editAsync`); same shape as `getAsyncStatus`. */
+  async getAsyncEditStatus(
+    id: string,
+    init?: { signal?: AbortSignal },
+  ): Promise<AsyncImageJob> {
+    this.events.emit("job:poll", { id, capability: "image_edit" });
+    return this.transport.getJSON<AsyncImageJob>(
+      `/v1/async/images/edits/${encodeURIComponent(id)}`,
       init,
     );
   }

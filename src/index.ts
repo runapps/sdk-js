@@ -188,6 +188,7 @@ export type {
   ImageFileInput,
   AsyncImageJob,
   AsyncImageProgress,
+  AsyncImageInit,
 } from "./image.js";
 
 // Audio

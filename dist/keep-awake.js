@@ -12,7 +12,7 @@
  *
  *   - a streaming call and a realtime session: until it ends;
  *   - any other model or tool call (a job polled to its end by
- *     `generateAsync` / `speechAsync` / `transcribeAsync` included): until
+ *     `generateAsync` / `editAsync` / `speechAsync` / `transcribeAsync` included): until
  *     it ends, but no longer than `maxWaitMs` after it began or the user
  *     last touched the page — the job itself runs on the gateway, so a
  *     sleeping screen only delays the result, and a 20-minute video is
