@@ -28,7 +28,7 @@ export { getOptionsSchema, acceptsField, requiresField, allowedValuesFor, } from
 export type { ValidationError, ValidateOptions } from "./validate.js";
 export { validateRequest } from "./validate.js";
 export type { ImageGenerateParams, ImageResult, ImageUsage, ImageResponse, ImageEditParams, ImageFileInput, AsyncImageJob, AsyncImageProgress, AsyncImageInit, } from "./image.js";
-export type { SpeechParams, SpeechResponse, TranscribeParams, TranscribeResponse, AudioFileInput, } from "./audio.js";
+export type { SpeechParams, SpeechResponse, TranscribeParams, TranscribeResponse, AudioFileInput, SpeechJob, TranscribeJob, AudioWaitInit, } from "./audio.js";
 export type { RealtimeEvent, RealtimeUsage, RealtimeCloseInfo, RealtimeConnectOptions, RealtimeSpeech, SpeakSource, SpeakChunk, WebSocketLike, WebSocketConstructor, } from "./realtime.js";
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";
 export type { VideoGenerateParams, VideoTask, AssetVerifyEntry, VideoStatus, VideoUsageTokens, WaitOptions, } from "./video.js";

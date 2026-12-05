@@ -256,6 +256,20 @@ export declare class ImageService {
     getAsyncStatus(id: string, init?: {
         signal?: AbortSignal;
     }): Promise<AsyncImageJob>;
+    /** Submit-only `editAsync()`: returns the job at once; finish it with
+     *  `waitEdit(id)` or poll `getAsyncEditStatus(id)`. */
+    submitEdit(model: string, params: ImageEditParams, init?: {
+        signal?: AbortSignal;
+    }): Promise<AsyncImageJob>;
+    /**
+     * Waits for a generation job started earlier (`submitGenerate()`, or a
+     * `generateAsync()` whose wait was cut short: its error carries `jobId`)
+     * and resolves to the same `ImageResponse`. `signal`, `pollIntervalMs`
+     * and `onProgress` as in `generateAsync()`.
+     */
+    waitGenerate(id: string, init?: AsyncImageInit): Promise<ImageResponse>;
+    /** `waitGenerate()` for an edit job (`submitEdit()` / `editAsync()`). */
+    waitEdit(id: string, init?: AsyncImageInit): Promise<ImageResponse>;
     /** Single poll of an async edit job (`editAsync`); same shape as `getAsyncStatus`. */
     getAsyncEditStatus(id: string, init?: {
         signal?: AbortSignal;

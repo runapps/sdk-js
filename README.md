@@ -748,7 +748,7 @@ What keeps the screen on:
 |---|---|
 | a reply streams (`chat.stream`, every round of a tool loop), a realtime session is open | until it ends |
 | any other model or tool call runs, `generateAsync` / `editAsync` / `speechAsync` / `transcribeAsync` wait for their job | until it ends, at most `maxWaitMs` (5 min) after it began or the user last touched the page |
-| a job is polled (`video.wait`, `video.getStatus`, `image.getAsyncStatus`, `image.getAsyncEditStatus`) | 30 s per poll, under the same limit |
+| a job is polled (`video.wait` / `getStatus`, `image.waitGenerate` / `waitEdit` / `getAsyncStatus` / `getAsyncEditStatus`, `audio.waitSpeech` / `getSpeechStatus` / `waitTranscribe` / `getTranscribeStatus`) | 30 s per poll, under the same limit |
 | a file call is still running after 2 s (an upload) | until it ends |
 | the app holds it: `client.keepAwake.hold()` | until released |
 
@@ -764,7 +764,7 @@ client.keepAwake.supported;  // can this browser keep the screen on
 client.keepAwake.active;     // is it being kept on now
 ```
 
-What it cannot do: a page in the background loses the lock (the SDK asks again when the page is shown, if work is still going on), and nothing stops the user from locking the phone or switching apps. For work that must survive that, use an async job and keep its id (`submitGenerate` + `getAsyncStatus`, `video.generate` + `wait`), or a [server function](#server-functions).
+What it cannot do: a page in the background loses the lock (the SDK asks again when the page is shown, if work is still going on), and nothing stops the user from locking the phone or switching apps. For work that must survive that, use an async job and keep its id (`submitGenerate` + `waitGenerate`, `submitSpeech` + `waitSpeech`, `video.generate` + `wait`, …; see below), or a [server function](#server-functions).
 
 ## Models
 
@@ -813,8 +813,9 @@ const img = await client.image.generate("MiniMax Image-01", {
   reference_image_urls: ["https://…"],
 });
 await client.image.edit("GPT Image", { image: { data: bytes, filename: "photo.png" }, prompt: "add a party hat" });
-// generateAsync / editAsync, or submitGenerate + getAsyncStatus, for jobs longer than about 100 s.
-// A job the gateway's restart cut off ends "failed" (not charged; submit it again).
+// generateAsync / editAsync for jobs longer than about 100 s (they wait as long as the job runs, up to a day).
+// To keep a job across a page reload: submitGenerate / submitEdit → keep job.id → waitGenerate(id) / waitEdit(id).
+// A job outlives a platform restart; one cut off before the model took it ends "failed" (not charged; submit it again).
 // onProgress gets { progress (0-100, 0 = unknown), eta_s?, stage? } whenever they change.
 // Every async poll (images, audio, video.wait) retries network errors, 5xx and 429 up to 5 times
 // or 60 s; the submit is never retried. If it gives up, err.jobId names the job, still running.
@@ -833,7 +834,15 @@ const hd = await client.image.generateAsync("Topaz Upscale", {
 const speech = await client.audio.speech("MiniMax Speech 2.6 HD", { input: "Hello", voice: "English_radiant_girl", emotion: "happy" });
 const text = await client.audio.transcribe("OpenAI/Whisper", { file: { data: audioBytes, filename: "a.mp3" } });
 const fromUrl = await client.audio.transcribeAsync("Doubao ASR 2.0", { url: "https://…/talk.mp3" }); // no upload
-// speechAsync / transcribeAsync for long jobs; voices and emotions are in model.input_schema["x-catalog"]
+// speechAsync / transcribeAsync for long jobs; voices and emotions are in model.input_schema["x-catalog"].
+// result.metadata carries what a model reports beyond the audio (Suno: its takes, lyrics, word timings).
+
+// Any async job across a page reload: submit, keep the id, wait for it later.
+const job = await client.audio.submitSpeech("Suno", { input: "a song about rain", extra: { style: "lo-fi" } });
+localStorage.setItem("song-job", job.id);
+// … after a reload:
+const song = await client.audio.waitSpeech(localStorage.getItem("song-job"));
+// transcriptions: submitTranscribe / waitTranscribe; one poll: getSpeechStatus / getTranscribeStatus.
 
 // Video: always async. quote() prices a call without running it (USD, what the user pays).
 const q = await client.video.quote("Seedance 2.5", { prompt: "a gentle ocean wave", duration: 15, resolution: "720p" });
@@ -1045,8 +1054,8 @@ Every call takes `{ signal }` for cancellation.
 | `client.chat` | `create`, `stream`, `structured` |
 | `client.models` | `list` |
 | `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteMany`, `move`, `copy`, `batch` |
-| `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `getAsyncStatus`, `getAsyncEditStatus` |
-| `client.audio` | `speech`, `speechAsync`, `transcribe`, `transcribeAsync` |
+| `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `submitEdit`, `waitGenerate`, `waitEdit`, `getAsyncStatus`, `getAsyncEditStatus` |
+| `client.audio` | `speech`, `speechAsync`, `submitSpeech`, `waitSpeech`, `getSpeechStatus`, `transcribe`, `transcribeAsync`, `submitTranscribe`, `waitTranscribe`, `getTranscribeStatus` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |
 | `client.video` | `generate`, `getStatus`, `wait`, `getContent` |
 | `client.embeddings` | `create` |

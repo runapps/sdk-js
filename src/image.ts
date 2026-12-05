@@ -407,6 +407,38 @@ export class ImageService {
     );
   }
 
+  /** Submit-only `editAsync()`: returns the job at once; finish it with
+   *  `waitEdit(id)` or poll `getAsyncEditStatus(id)`. */
+  async submitEdit(
+    model: string,
+    params: ImageEditParams,
+    init?: { signal?: AbortSignal },
+  ): Promise<AsyncImageJob> {
+    const form = buildEditForm(model, params);
+    return wrapEvents(
+      this.events,
+      { model, capability: "image_edit" },
+      () => this.transport.postMultipart<AsyncImageJob>("/v1/async/images/edits", form, init),
+    );
+  }
+
+  /**
+   * Waits for a generation job started earlier (`submitGenerate()`, or a
+   * `generateAsync()` whose wait was cut short: its error carries `jobId`)
+   * and resolves to the same `ImageResponse`. `signal`, `pollIntervalMs`
+   * and `onProgress` as in `generateAsync()`.
+   */
+  async waitGenerate(id: string, init?: AsyncImageInit): Promise<ImageResponse> {
+    const status = (jid: string) => this.getAsyncStatus(jid, { signal: init?.signal });
+    return this.runAsync(() => pollWithRetry(id, () => status(id), init?.signal), status, "image generation failed", init);
+  }
+
+  /** `waitGenerate()` for an edit job (`submitEdit()` / `editAsync()`). */
+  async waitEdit(id: string, init?: AsyncImageInit): Promise<ImageResponse> {
+    const status = (jid: string) => this.getAsyncEditStatus(jid, { signal: init?.signal });
+    return this.runAsync(() => pollWithRetry(id, () => status(id), init?.signal), status, "image edit failed", init);
+  }
+
   /** Single poll of an async edit job (`editAsync`); same shape as `getAsyncStatus`. */
   async getAsyncEditStatus(
     id: string,

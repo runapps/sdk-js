@@ -1296,6 +1296,31 @@ var ImageService = class {
       init
     );
   }
+  /** Submit-only `editAsync()`: returns the job at once; finish it with
+   *  `waitEdit(id)` or poll `getAsyncEditStatus(id)`. */
+  async submitEdit(model, params, init) {
+    const form = buildEditForm(model, params);
+    return wrapEvents(
+      this.events,
+      { model, capability: "image_edit" },
+      () => this.transport.postMultipart("/v1/async/images/edits", form, init)
+    );
+  }
+  /**
+   * Waits for a generation job started earlier (`submitGenerate()`, or a
+   * `generateAsync()` whose wait was cut short: its error carries `jobId`)
+   * and resolves to the same `ImageResponse`. `signal`, `pollIntervalMs`
+   * and `onProgress` as in `generateAsync()`.
+   */
+  async waitGenerate(id, init) {
+    const status = (jid) => this.getAsyncStatus(jid, { signal: init?.signal });
+    return this.runAsync(() => pollWithRetry(id, () => status(id), init?.signal), status, "image generation failed", init);
+  }
+  /** `waitGenerate()` for an edit job (`submitEdit()` / `editAsync()`). */
+  async waitEdit(id, init) {
+    const status = (jid) => this.getAsyncEditStatus(jid, { signal: init?.signal });
+    return this.runAsync(() => pollWithRetry(id, () => status(id), init?.signal), status, "image edit failed", init);
+  }
   /** Single poll of an async edit job (`editAsync`); same shape as `getAsyncStatus`. */
   async getAsyncEditStatus(id, init) {
     this.events.emit("job:poll", { id, capability: "image_edit" });
@@ -1459,13 +1484,14 @@ var LINK_TYPES = {
   pcm: "audio/pcm",
   webm: "audio/webm"
 };
-async function speechResult(audioURL, usage) {
+async function speechResult(audioURL, usage, metadata) {
+  const meta = metadata && typeof metadata === "object" ? { metadata } : {};
   if (/^(data:|https?:\/\/)/i.test(audioURL)) {
     const { bytes, contentType } = await decodeMediaUrl(audioURL);
-    return { data: bytes, contentType, usage };
+    return { data: bytes, contentType, usage, ...meta };
   }
   const ext = (/\.([a-z0-9]+)$/i.exec(audioURL)?.[1] ?? "").toLowerCase();
-  const res = { contentType: LINK_TYPES[ext] ?? "", usage, url: audioURL };
+  const res = { contentType: LINK_TYPES[ext] ?? "", usage, url: audioURL, ...meta };
   Object.defineProperty(res, "data", {
     enumerable: false,
     get() {
@@ -1514,43 +1540,93 @@ var AudioService = class {
           buildSpeechBody(model, params),
           init
         );
-        return speechResult(raw.audio_url, raw.usage);
+        return speechResult(raw.audio_url, raw.usage, raw.metadata);
       },
       (r) => ({ costUSD: r.usage?.total_cost })
     );
   }
   /**
-   * Async equivalent of `speech()`. Submits the job to the gateway's
-   * async TTS endpoint, polls every ~3s until terminal, then decodes
-   * the result audio_url. Use this when a request may exceed the
-   * ~100s origin timeout — ACE-Step music generation at high quality,
-   * large CosyVoice batches, etc. The sync `speech()` method is the
-   * right choice for short-clip TTS that fits inside Cloudflare's
-   * timeout (skips the submit + poll round-trips).
+   * Async equivalent of `speech()`: submits the job to the async TTS
+   * route, polls it to its end and decodes the clip, returning the same
+   * `SpeechResponse`. Use it for anything that may run past the ~100 s
+   * origin timeout (music, long narration, a model that queues).
    *
-   * Returns the same `SpeechResponse` shape as `speech()` — `data` +
-   * `usage` — so callers can swap the two methods with no other change.
-   *
-   * Caller's `signal` deadline bounds the poll wait. Without one,
-   * an internal 10-minute cap applies.
+   * It waits as long as the job runs (a job may take up to a day); the
+   * caller's `signal` stops the wait, not the job. To keep a job across a
+   * page reload, use `submitSpeech()`, keep its `id`, and finish it with
+   * `waitSpeech(id)`. A poll that gives up on the network throws an error
+   * carrying `jobId`, resumable the same way.
    */
   async speechAsync(model, params, init) {
     return wrapEvents(
       this.events,
       { model, capability: "text_to_speech" },
       async () => {
-        const submit = await this.transport.postJSON(
-          "/v1/async/audio/speech",
-          buildSpeechBody(model, params),
-          init
-        );
-        if (!submit.id) {
-          throw new Error("runapps: speech submit response missing job id");
-        }
-        return waitSpeechJob(this.transport, submit.id, init);
+        const job = await this.postSpeechJob(model, params, init);
+        return this.pollSpeech(job.id, init, job);
       },
       (r) => ({ costUSD: r.usage?.total_cost })
     );
+  }
+  /**
+   * Submit-only `speechAsync()`: starts the job and returns it
+   * (`{ id, status }`) without waiting. Keep the `id` (localStorage, your
+   * own files) and finish with `waitSpeech(id)`, or poll it yourself with
+   * `getSpeechStatus(id)`. The job runs and is billed whether or not
+   * anyone waits for it.
+   */
+  async submitSpeech(model, params, init) {
+    return wrapEvents(
+      this.events,
+      { model, capability: "text_to_speech" },
+      () => this.postSpeechJob(model, params, init)
+    );
+  }
+  /** One poll of a speech job. `audio_url` (and `metadata`) are there once
+   *  `status` is `succeeded`; `waitSpeech()` decodes them for you. */
+  async getSpeechStatus(id, init) {
+    this.events.emit("job:poll", { id, capability: "text_to_speech" });
+    return this.transport.getJSON(
+      `/v1/async/audio/speech/${encodeURIComponent(id)}`,
+      init
+    );
+  }
+  /**
+   * Waits for a speech job started earlier (`submitSpeech()`, or one whose
+   * wait was cut short) and resolves to the same `SpeechResponse` as
+   * `speechAsync()`. Throws the job's error if it failed; a poll that
+   * gives up on the network throws an error carrying `jobId`.
+   */
+  async waitSpeech(id, init) {
+    return this.pollSpeech(id, init);
+  }
+  async postSpeechJob(model, params, init) {
+    const job = await this.transport.postJSON(
+      "/v1/async/audio/speech",
+      buildSpeechBody(model, params),
+      init?.signal ? { signal: init.signal } : void 0
+    );
+    if (!job || !job.id) throw new Error("runapps: speech submit response missing job id");
+    return job;
+  }
+  /** Polls until the job ends; `job`, when given, is its last known state
+   *  (the submit's answer), so the first poll waits a moment. */
+  async pollSpeech(id, init, job) {
+    const signal = init?.signal;
+    const interval = init?.pollIntervalMs ?? 3e3;
+    let wait = Math.min(2e3, interval);
+    for (; ; ) {
+      if (job?.status === "succeeded") {
+        if (!job.audio_url) throw new Error("runapps: speech job succeeded but no audio_url returned");
+        return speechResult(job.audio_url, job.usage ?? { total_cost: 0 }, job.metadata);
+      }
+      if (job?.status === "failed") throw new Error(job.error || "runapps: speech job failed");
+      if (job) {
+        await sleep3(wait, signal);
+        wait = interval;
+      }
+      job = await pollWithRetry(id, () => this.getSpeechStatus(id, { signal }), signal);
+    }
   }
   /** Transcribe audio to text via multipart upload. */
   async transcribe(model, params, init) {
@@ -1567,96 +1643,71 @@ var AudioService = class {
     );
   }
   /**
-   * Async equivalent of `transcribe()`. Submits the upload, polls
-   * every ~3s until terminal, returns the same `TranscribeResponse`.
-   * Use this for long audio (lectures, podcasts, multi-hour
-   * recordings) where Whisper can take minutes — well past
-   * Cloudflare's ~100s sync ceiling.
-   *
-   * Caller's `signal` deadline bounds the poll wait. Without one,
-   * an internal 10-minute cap applies.
+   * Async equivalent of `transcribe()`: submits the upload (or `url`),
+   * polls the job to its end and returns the same `TranscribeResponse`.
+   * Use it for long audio (lectures, podcasts) that may take minutes.
+   * Waits as long as the job runs; `signal` stops the wait, not the job.
+   * To keep a job across a page reload, use `submitTranscribe()` and
+   * `waitTranscribe(id)`.
    */
   async transcribeAsync(model, params, init) {
     return wrapEvents(
       this.events,
       { model, capability: "speech_to_text" },
       async () => {
-        const form = buildTranscribeForm(model, params);
-        const submit = await this.transport.postMultipart(
-          "/v1/async/audio/transcriptions",
-          form,
-          init
-        );
-        if (!submit.id) {
-          throw new Error("runapps: transcribe submit response missing job id");
-        }
-        return waitTranscribeJob(this.transport, submit.id, init);
+        const job = await this.postTranscribeJob(model, params, init);
+        return this.pollTranscribe(job.id, init, job);
       },
       (r) => ({ costUSD: r.usage?.total_cost })
     );
   }
-};
-async function waitSpeechJob(transport, jobId, init) {
-  const path = `/v1/async/audio/speech/${encodeURIComponent(jobId)}`;
-  const interval = init?.pollIntervalMs ?? 3e3;
-  await sleep3(2e3, init?.signal);
-  const startedAt = Date.now();
-  const internalDeadline = startedAt + 10 * 60 * 1e3;
-  for (; ; ) {
-    if (init?.signal?.aborted) {
-      throw new DOMException("speech poll aborted", "AbortError");
-    }
-    if (!init?.signal && Date.now() > internalDeadline) {
-      throw new Error("runapps: speech job timed out (10 min internal cap)");
-    }
-    const status = await pollWithRetry(
-      jobId,
-      () => transport.getJSON(path, init),
-      init?.signal
+  /** Submit-only `transcribeAsync()`: returns the job (`{ id, status }`)
+   *  at once; finish with `waitTranscribe(id)` or poll `getTranscribeStatus(id)`. */
+  async submitTranscribe(model, params, init) {
+    return wrapEvents(
+      this.events,
+      { model, capability: "speech_to_text" },
+      () => this.postTranscribeJob(model, params, init)
     );
-    if (status.status === "succeeded") {
-      if (!status.audio_url) {
-        throw new Error("runapps: speech job succeeded but no audio_url returned");
+  }
+  /** One poll of a transcription job; `text` and the model's own fields
+   *  (segments, words, …) are there once `status` is `succeeded`. */
+  async getTranscribeStatus(id, init) {
+    this.events.emit("job:poll", { id, capability: "speech_to_text" });
+    return this.transport.getJSON(
+      `/v1/async/audio/transcriptions/${encodeURIComponent(id)}`,
+      init
+    );
+  }
+  /** Waits for a transcription job started earlier and resolves to the
+   *  same `TranscribeResponse` as `transcribeAsync()`. */
+  async waitTranscribe(id, init) {
+    return this.pollTranscribe(id, init);
+  }
+  async postTranscribeJob(model, params, init) {
+    const job = await this.transport.postMultipart(
+      "/v1/async/audio/transcriptions",
+      buildTranscribeForm(model, params),
+      init?.signal ? { signal: init.signal } : void 0
+    );
+    if (!job || !job.id) throw new Error("runapps: transcribe submit response missing job id");
+    return job;
+  }
+  async pollTranscribe(id, init, job) {
+    const signal = init?.signal;
+    const interval = init?.pollIntervalMs ?? 3e3;
+    let wait = Math.min(2e3, interval);
+    for (; ; ) {
+      if (job?.status === "succeeded") return assembleTranscribeResponse(job);
+      if (job?.status === "failed") throw new Error(job.error || "runapps: transcribe job failed");
+      if (job) {
+        await sleep3(wait, signal);
+        wait = interval;
       }
-      return speechResult(status.audio_url, status.usage ?? { total_cost: 0 });
-    }
-    if (status.status === "failed") {
-      throw new Error(status.error || "runapps: speech job failed");
-    }
-    await sleep3(interval, init?.signal);
-  }
-}
-async function waitTranscribeJob(transport, jobId, init) {
-  const path = `/v1/async/audio/transcriptions/${encodeURIComponent(jobId)}`;
-  const interval = init?.pollIntervalMs ?? 3e3;
-  await sleep3(2e3, init?.signal);
-  const internalDeadline = Date.now() + 10 * 60 * 1e3;
-  for (; ; ) {
-    if (init?.signal?.aborted) {
-      throw new DOMException("transcribe poll aborted", "AbortError");
-    }
-    if (!init?.signal && Date.now() > internalDeadline) {
-      throw new Error("runapps: transcribe job timed out (10 min internal cap)");
-    }
-    const status = await pollWithRetry(
-      jobId,
-      () => transport.getJSON(path, init),
-      init?.signal
-    );
-    switch (status.status) {
-      case "succeeded":
-        return assembleTranscribeResponse(status);
-      case "failed":
-        throw new Error(status.error || "runapps: transcribe job failed");
-      case "queued":
-      case "running":
-        await sleep3(interval, init?.signal);
-        break;
-      default:
-        throw new Error(`runapps: unknown transcribe job status ${JSON.stringify(status.status)}`);
+      job = await pollWithRetry(id, () => this.getTranscribeStatus(id, { signal }), signal);
     }
   }
-}
+};
 function assembleTranscribeResponse(payload) {
   const out = {
     text: payload.text ?? "",

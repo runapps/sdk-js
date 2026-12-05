@@ -17,7 +17,7 @@
  *     last touched the page — the job itself runs on the gateway, so a
  *     sleeping screen only delays the result, and a 20-minute video is
  *     no reason to burn the battery;
- *   - a status poll (`image.getAsyncStatus`, `video.getStatus`,
+ *   - a status poll (`image.getAsyncStatus` / `waitGenerate`, `audio.getSpeechStatus` / `waitSpeech`, `video.getStatus`,
  *     `video.wait`): 30 s per poll, under the same limit;
  *   - a file call still running after 2 s (an upload);
  *   - whatever the app holds itself with `client.keepAwake.hold()`.

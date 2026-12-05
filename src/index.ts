@@ -198,6 +198,9 @@ export type {
   TranscribeParams,
   TranscribeResponse,
   AudioFileInput,
+  SpeechJob,
+  TranscribeJob,
+  AudioWaitInit,
 } from "./audio.js";
 
 // Realtime voice
