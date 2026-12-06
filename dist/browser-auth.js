@@ -865,6 +865,19 @@ const BADGE_DRAG_THRESHOLD_PX = 5;
  *  it visually inside the safe area on resize. Match the default
  *  corner offset (`16px` in badgeCornerStyles). */
 const BADGE_EDGE_INSET_PX = 8;
+/** The area a fixed element is placed in (without scrollbars). */
+function viewportSize() {
+    if (typeof window === "undefined")
+        return { vw: 1024, vh: 768 };
+    const de = document.documentElement;
+    return {
+        vw: de?.clientWidth || window.innerWidth,
+        vh: de?.clientHeight || window.innerHeight,
+    };
+}
+/** Cookie value: "r24,b40" (edges + offsets). The SDK before 0.28.1
+ *  wrote "x,y" (left, top), read here as "l<x>,t<y>"; an older SDK
+ *  reading the new form finds no number and uses the default corner. */
 function readBadgePosCookie() {
     if (typeof document === "undefined")
         return null;
@@ -877,19 +890,21 @@ function readBadgePosCookie() {
     }
     if (!raw)
         return null;
-    const value = decodeURIComponent(raw.slice(name.length + 1));
-    const parts = value.split(",");
-    const rawX = parts[0];
-    const rawY = parts[1];
-    if (parts.length !== 2 || rawX === undefined || rawY === undefined)
+    const parts = decodeURIComponent(raw.slice(name.length + 1)).split(",");
+    if (parts.length !== 2)
         return null;
-    const x = Number.parseInt(rawX, 10);
-    const y = Number.parseInt(rawY, 10);
-    if (!Number.isFinite(x) || !Number.isFinite(y))
+    const mh = /^([lr]?)(-?\d+)$/.exec(parts[0] ?? "");
+    const mv = /^([tb]?)(-?\d+)$/.exec(parts[1] ?? "");
+    if (!mh || !mv)
         return null;
-    return { x, y };
+    return {
+        h: mh[1] === "r" ? "r" : "l",
+        x: Number.parseInt(mh[2], 10),
+        v: mv[1] === "b" ? "b" : "t",
+        y: Number.parseInt(mv[2], 10),
+    };
 }
-function writeBadgePosCookie(x, y) {
+function writeBadgePosCookie(spot) {
     if (typeof document === "undefined")
         return;
     // 1-year expiry, root path, lax cross-site so the cookie survives
@@ -897,16 +912,40 @@ function writeBadgePosCookie(x, y) {
     // we're on HTTPS so iframes can read it back without warnings.
     const maxAge = 60 * 60 * 24 * 365;
     const secure = typeof window !== "undefined" && window.location?.protocol === "https:" ? ";Secure" : "";
+    const value = `${spot.h}${Math.round(spot.x)},${spot.v}${Math.round(spot.y)}`;
     document.cookie =
-        `${BADGE_POS_COOKIE}=${encodeURIComponent(`${Math.round(x)},${Math.round(y)}`)};` +
+        `${BADGE_POS_COOKIE}=${encodeURIComponent(value)};` +
             `path=/;max-age=${maxAge};SameSite=Lax${secure}`;
 }
-/** Snap (x, y) into the viewport so a saved position from a wider
- *  screen doesn't render off-canvas after a window resize.
- *  Coordinates are top-left of the badge element; w/h are its bounds. */
+/** The spot of a badge whose box is `rect`: measured from the edges
+ *  nearer its centre. */
+function spotOfRect(rect) {
+    const { vw, vh } = viewportSize();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return {
+        h: cx < vw / 2 ? "l" : "r",
+        x: cx < vw / 2 ? rect.left : vw - rect.left - rect.width,
+        v: cy < vh / 2 ? "t" : "b",
+        y: cy < vh / 2 ? rect.top : vh - rect.top - rect.height,
+    };
+}
+/** Keep a spot's offsets inside the viewport for a badge of w×h, so a
+ *  spot saved on a larger window does not put the badge off-screen. */
+function clampSpot(spot, w, h) {
+    const { vw, vh } = viewportSize();
+    const maxX = Math.max(BADGE_EDGE_INSET_PX, vw - w - BADGE_EDGE_INSET_PX);
+    const maxY = Math.max(BADGE_EDGE_INSET_PX, vh - h - BADGE_EDGE_INSET_PX);
+    return {
+        ...spot,
+        x: Math.min(Math.max(BADGE_EDGE_INSET_PX, spot.x), maxX),
+        y: Math.min(Math.max(BADGE_EDGE_INSET_PX, spot.y), maxY),
+    };
+}
+/** Snap a dragged badge's top-left (x, y) into the viewport.
+ *  w/h are its bounds. */
 function clampToViewport(x, y, w, h) {
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+    const { vw, vh } = viewportSize();
     const maxX = Math.max(BADGE_EDGE_INSET_PX, vw - w - BADGE_EDGE_INSET_PX);
     const maxY = Math.max(BADGE_EDGE_INSET_PX, vh - h - BADGE_EDGE_INSET_PX);
     return {
@@ -920,8 +959,7 @@ function clampToViewport(x, y, w, h) {
  *  the viewport. Used after a drag so the popover keeps opening
  *  inward even when the badge is no longer in its starting corner. */
 function popoverCssForRect(rect) {
-    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
-    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+    const { vw, vh } = viewportSize();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     const verticalAnchor = cy < vh / 2
@@ -1196,6 +1234,18 @@ function mountActivityBadge(opts) {
         el.style.right = "auto";
         el.style.bottom = "auto";
     };
+    /** Place the badge at a spot, measured from its edges, so it follows
+     *  them when the window changes size. Clamped to the current window
+     *  once the badge has a size. */
+    let spot = null;
+    const applySpot = (sp) => {
+        const r = el.getBoundingClientRect();
+        const c = r.width > 0 ? clampSpot(sp, r.width, r.height) : sp;
+        el.style.left = c.h === "l" ? `${c.x}px` : "auto";
+        el.style.right = c.h === "r" ? `${c.x}px` : "auto";
+        el.style.top = c.v === "t" ? `${c.y}px` : "auto";
+        el.style.bottom = c.v === "b" ? `${c.y}px` : "auto";
+    };
     /** Recompute + apply the popover anchor based on the badge's current
      *  position in the viewport. Called after a drag so the popover
      *  always grows away from the nearest viewport edge. If the popover
@@ -1284,8 +1334,9 @@ function mountActivityBadge(opts) {
         // Persist final position. Re-read the rect so what we store is
         // exactly what's on screen — clampToViewport may have shaved
         // the trailing few pixels.
-        const r = el.getBoundingClientRect();
-        writeBadgePosCookie(r.left, r.top);
+        spot = spotOfRect(el.getBoundingClientRect());
+        writeBadgePosCookie(spot);
+        applySpot(spot);
         recomputePopoverAnchor();
         // The browser will synthesize a click on the badge from this
         // pointer sequence (pointer went down + up on the same element).
@@ -1308,23 +1359,34 @@ function mountActivityBadge(opts) {
     // default style are in place, fast-forward to the user's last saved
     // position if any. Clamp to the current viewport so a saved spot
     // from a wider monitor doesn't put the badge off-canvas.
-    const savedPos = readBadgePosCookie();
-    if (savedPos) {
-        // We need el's measured size to clamp; but el isn't in the DOM
-        // yet, so we lean on a defer to next frame after first append.
-        // Until then, apply the raw saved coords (the corner-default
-        // styles still apply if these are absurd; clamp will fix it).
-        applyAbsolutePos(savedPos.x, savedPos.y);
-        // Queue a one-shot post-mount clamp + popover-anchor recompute.
-        // requestAnimationFrame fires after the parent appendChild
-        // brings the badge into layout, so getBoundingClientRect works.
+    spot = readBadgePosCookie();
+    if (spot) {
+        applySpot(spot);
+        // requestAnimationFrame fires after the parent appendChild brings
+        // the badge into layout: clamp with its real size, and point the
+        // popover away from the nearer edges.
         requestAnimationFrame(() => {
-            const r = el.getBoundingClientRect();
-            const clamped = clampToViewport(savedPos.x, savedPos.y, r.width, r.height);
-            applyAbsolutePos(clamped.x, clamped.y);
+            if (spot)
+                applySpot(spot);
             recomputePopoverAnchor();
         });
     }
+    // A moved badge keeps its distance from its edges as the window
+    // changes size (the CSS does that); here it is only pulled back in
+    // when the window gets too small for it, and the popover re-aimed.
+    // The saved spot is not changed, so it returns when the window grows.
+    const onResize = () => {
+        if (!el.isConnected) {
+            window.removeEventListener("resize", onResize);
+            return;
+        }
+        if (pointerDown)
+            return;
+        if (spot)
+            applySpot(spot);
+        recomputePopoverAnchor();
+    };
+    window.addEventListener("resize", onResize);
     // ─── Redraw loop ───────────────────────────────────────────
     //
     // Idle: zero work. Active OR popover open: redraw at ~6 Hz so
