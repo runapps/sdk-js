@@ -1826,39 +1826,6 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
   inner.setAttribute("data-runapps-popover-content", "1");
   pop.appendChild(inner);
 
-  // "Report a problem": a row of its own above the links, since it is
-  // the one thing here that does something. After an uncaught error of
-  // the page it asks (updateReportRow).
-  if (onReport) {
-    const reportBtn = document.createElement("button");
-    reportBtn.type = "button";
-    reportBtn.setAttribute("data-runapps-report", "1");
-    reportBtn.textContent = ui("report");
-    reportBtn.style.cssText = [
-      "display:block;width:100%",
-      "margin-top:10px;padding:6px 8px",
-      "border-radius:6px",
-      "border:1px solid rgba(255,255,255,0.14)",
-      "background:rgba(255,255,255,0.04)",
-      "color:#fff",
-      "font:inherit;font-size:11px;text-align:left",
-      "cursor:pointer",
-      "transition:background-color 120ms ease",
-    ].join(";");
-    reportBtn.addEventListener("mouseenter", () => {
-      reportBtn.style.backgroundColor = "rgba(255,255,255,0.1)";
-    });
-    reportBtn.addEventListener("mouseleave", () => {
-      reportBtn.style.backgroundColor = reportBtn.getAttribute("data-troubled") ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
-    });
-    reportBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onReport();
-    });
-    pop.appendChild(reportBtn);
-  }
-
   const footer = document.createElement("div");
   footer.style.cssText = [
     "margin-top:10px;padding-top:8px",
@@ -1900,13 +1867,44 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
     e.stopPropagation();
     onSignOut();
   });
-  footer.appendChild(signOutBtn);
+  // "Report a problem" sits in the footer beside sign-out, a link like the
+  // others: always there, never louder than the content above. After an
+  // uncaught error of the page it turns red and says so (updateReportRow).
+  const right = document.createElement("div");
+  right.style.cssText = "display:flex;align-items:center;gap:12px";
+  if (onReport) {
+    const reportBtn = document.createElement("button");
+    reportBtn.type = "button";
+    reportBtn.setAttribute("data-runapps-report", "1");
+    reportBtn.textContent = ui("report");
+    reportBtn.style.cssText = [
+      "background:none;border:0;padding:0;margin:0",
+      "font:inherit;cursor:pointer",
+      "color:rgba(255,255,255,0.75)",
+      "transition:color 120ms ease",
+    ].join(";");
+    const rest = () => (reportBtn.getAttribute("data-troubled") ? "#f87171" : "rgba(255,255,255,0.75)");
+    reportBtn.addEventListener("mouseenter", () => {
+      reportBtn.style.color = reportBtn.getAttribute("data-troubled") ? "#fca5a5" : "#fff";
+    });
+    reportBtn.addEventListener("mouseleave", () => {
+      reportBtn.style.color = rest();
+    });
+    reportBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onReport();
+    });
+    right.appendChild(reportBtn);
+  }
+  right.appendChild(signOutBtn);
+  footer.appendChild(right);
 
   pop.appendChild(footer);
   return pop;
 }
 
-/** The report row's words: an offer after an uncaught error, its plain
+/** The report link's words: an offer after an uncaught error, its plain
  *  name otherwise. */
 function updateReportRow(pop: HTMLDivElement, troubled: boolean): void {
   const btn = pop.querySelector("[data-runapps-report]") as HTMLButtonElement | null;
@@ -1914,8 +1912,7 @@ function updateReportRow(pop: HTMLDivElement, troubled: boolean): void {
   if (troubled) btn.setAttribute("data-troubled", "1");
   else btn.removeAttribute("data-troubled");
   btn.textContent = ui(troubled ? "reportAfterError" : "report");
-  btn.style.borderColor = troubled ? "rgba(239,68,68,0.5)" : "rgba(255,255,255,0.14)";
-  btn.style.backgroundColor = troubled ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+  btn.style.color = troubled ? "#f87171" : "rgba(255,255,255,0.75)";
 }
 
 function updatePopover(pop: HTMLDivElement, snap: ActivitySnapshot): void {

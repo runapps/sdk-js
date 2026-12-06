@@ -4192,7 +4192,7 @@ var EN = {
   minutesAgo: "{n}m ago",
   hoursAgo: "{n}h ago",
   report: "Report a problem",
-  reportAfterError: "Something went wrong just now. Report it?",
+  reportAfterError: "Report this error",
   reportTitle: "Report a problem",
   reportIntro: "Goes to the people who make this app.",
   reportPlaceholder: "What happened? What were you doing when it did?",
@@ -4254,7 +4254,7 @@ var ZH = {
   minutesAgo: "{n} \u5206\u949F\u524D",
   hoursAgo: "{n} \u5C0F\u65F6\u524D",
   report: "\u62A5\u544A\u95EE\u9898",
-  reportAfterError: "\u521A\u624D\u51FA\u9519\u4E86\uFF0C\u62A5\u544A\u4E00\u4E0B\uFF1F",
+  reportAfterError: "\u62A5\u544A\u521A\u624D\u7684\u9519\u8BEF",
   reportTitle: "\u62A5\u544A\u95EE\u9898",
   reportIntro: "\u4F1A\u53D1\u7ED9\u8FD9\u4E2A\u5E94\u7528\u7684\u4F5C\u8005\u3002",
   reportPlaceholder: "\u53D1\u751F\u4E86\u4EC0\u4E48\uFF1F\u5F53\u65F6\u4F60\u5728\u505A\u4EC0\u4E48\uFF1F",
@@ -5482,35 +5482,6 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut, onReport) {
   const inner = document.createElement("div");
   inner.setAttribute("data-runapps-popover-content", "1");
   pop.appendChild(inner);
-  if (onReport) {
-    const reportBtn = document.createElement("button");
-    reportBtn.type = "button";
-    reportBtn.setAttribute("data-runapps-report", "1");
-    reportBtn.textContent = ui("report");
-    reportBtn.style.cssText = [
-      "display:block;width:100%",
-      "margin-top:10px;padding:6px 8px",
-      "border-radius:6px",
-      "border:1px solid rgba(255,255,255,0.14)",
-      "background:rgba(255,255,255,0.04)",
-      "color:#fff",
-      "font:inherit;font-size:11px;text-align:left",
-      "cursor:pointer",
-      "transition:background-color 120ms ease"
-    ].join(";");
-    reportBtn.addEventListener("mouseenter", () => {
-      reportBtn.style.backgroundColor = "rgba(255,255,255,0.1)";
-    });
-    reportBtn.addEventListener("mouseleave", () => {
-      reportBtn.style.backgroundColor = reportBtn.getAttribute("data-troubled") ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
-    });
-    reportBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      onReport();
-    });
-    pop.appendChild(reportBtn);
-  }
   const footer = document.createElement("div");
   footer.style.cssText = [
     "margin-top:10px;padding-top:8px",
@@ -5545,7 +5516,35 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut, onReport) {
     e.stopPropagation();
     onSignOut();
   });
-  footer.appendChild(signOutBtn);
+  const right = document.createElement("div");
+  right.style.cssText = "display:flex;align-items:center;gap:12px";
+  if (onReport) {
+    const reportBtn = document.createElement("button");
+    reportBtn.type = "button";
+    reportBtn.setAttribute("data-runapps-report", "1");
+    reportBtn.textContent = ui("report");
+    reportBtn.style.cssText = [
+      "background:none;border:0;padding:0;margin:0",
+      "font:inherit;cursor:pointer",
+      "color:rgba(255,255,255,0.75)",
+      "transition:color 120ms ease"
+    ].join(";");
+    const rest = () => reportBtn.getAttribute("data-troubled") ? "#f87171" : "rgba(255,255,255,0.75)";
+    reportBtn.addEventListener("mouseenter", () => {
+      reportBtn.style.color = reportBtn.getAttribute("data-troubled") ? "#fca5a5" : "#fff";
+    });
+    reportBtn.addEventListener("mouseleave", () => {
+      reportBtn.style.color = rest();
+    });
+    reportBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onReport();
+    });
+    right.appendChild(reportBtn);
+  }
+  right.appendChild(signOutBtn);
+  footer.appendChild(right);
   pop.appendChild(footer);
   return pop;
 }
@@ -5555,8 +5554,7 @@ function updateReportRow(pop, troubled) {
   if (troubled) btn.setAttribute("data-troubled", "1");
   else btn.removeAttribute("data-troubled");
   btn.textContent = ui(troubled ? "reportAfterError" : "report");
-  btn.style.borderColor = troubled ? "rgba(239,68,68,0.5)" : "rgba(255,255,255,0.14)";
-  btn.style.backgroundColor = troubled ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+  btn.style.color = troubled ? "#f87171" : "rgba(255,255,255,0.75)";
 }
 function updatePopover(pop, snap) {
   const inner = pop.querySelector("[data-runapps-popover-content]");
