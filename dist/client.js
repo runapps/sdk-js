@@ -16,6 +16,8 @@ import { ToolsService, WebService } from "./tools.js";
 import { FilesRemote, SyncEngine } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
 import { KeepAwake } from "./keep-awake.js";
+import { ProblemRecorder, ReportService } from "./report.js";
+import { openReportDialog } from "./report-ui.js";
 // The platform, not the bare gateway: personal rk_ keys are checked and
 // billed by www.runapps.ai, which forwards to the gateway. api.runapps.ai
 // only knows the gateway's own keys.
@@ -108,6 +110,15 @@ export class RunApps {
      * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
      */
     keepAwake;
+    /**
+     * "Report a problem": the user tells the app's creator what went
+     * wrong. `open()` shows the SDK's own window (also a row of the
+     * badge's popover): a sentence, an optional screenshot the user
+     * attaches and sees first, and what the page remembered — its last
+     * uncaught errors and platform calls. `send()` is the same for a form
+     * of the app's own. Nothing is ever sent by itself.
+     */
+    report;
     constructor(options = {}) {
         // With no key and no explicit authProvider, a browser client uses the
         // platform sign-in: `new RunApps()` is all an app needs. Elsewhere
@@ -120,6 +131,12 @@ export class RunApps {
         let baseURL = options.baseURL;
         let onUnauthorized;
         let peekToken;
+        // What the page remembers for a report the user may send: its last
+        // uncaught errors and the SDK's last calls. In memory only.
+        const recorder = new ProblemRecorder();
+        recorder.attach(this.events);
+        if (typeof window !== "undefined" && typeof window.addEventListener === "function")
+            recorder.watch(window);
         if (provider === "runapps" || provider === "runjobs") {
             // The grant page (/api/sdk/grant) and the gateway both live on
             // www.runapps.ai.  An explicit baseURL keeps control.
@@ -144,6 +161,9 @@ export class RunApps {
                 // pass even when the caller never subscribes — emit is a few
                 // property reads when nobody's listening.
                 events: this.events,
+                // The service is made further down (it needs the transport,
+                // which needs this auth): the badge only calls it on a click.
+                report: { recorder, open: () => this.report.open() },
                 ...(options.badgePosition !== undefined && { badgePosition: options.badgePosition }),
                 ...(options.project !== undefined && { project: options.project }),
                 ...(options.signInMode !== undefined && { signInMode: options.signInMode }),
@@ -194,6 +214,18 @@ export class RunApps {
         this.shared = new SharedService(transport, this.files, options.project);
         this.server = new ServerService(transport, options.project);
         this.transport = transport;
+        this.report = new ReportService(transport, recorder, {
+            ...(options.appVersion !== undefined && { appVersion: options.appVersion }),
+            ...(typeof document !== "undefined" && {
+                openDialog: (service, prefill) => {
+                    openReportDialog(service, {
+                        ...(prefill?.message !== undefined && { message: prefill.message }),
+                        // A key-based client has no sign-in of its own to wait for.
+                        signedIn: this.auth ? this.auth.user !== null : true,
+                    });
+                },
+            }),
+        });
         this.keepAwake =
             options.keepAwake === false
                 ? { supported: false, active: false, hold: () => () => { } }

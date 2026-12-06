@@ -16,6 +16,8 @@ export { RunApps, RunApps as Client, RunApps as RunJobs } from "./client.js";
 export { SDKEvents, newRequestId, } from "./events.js";
 // The screen wake lock held while the app works (client.keepAwake).
 export { KeepAwake, } from "./keep-awake.js";
+export { ReportService, ProblemRecorder, fitContext, withoutQueries, } from "./report.js";
+export { SDK_VERSION } from "./version.js";
 export { ActivityTracker, } from "./activity-tracker.js";
 export { BrowserAuth } from "./browser-auth.js";
 // App handoff between apps (client.apps).

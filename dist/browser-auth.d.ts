@@ -1,4 +1,5 @@
 import type { SDKEvents } from "./events.js";
+import { type ProblemRecorder } from "./report.js";
 export interface BrowserAuthOptions {
     /**
      * Origin where the RunApps gateway lives — also the page that issues
@@ -63,6 +64,17 @@ export interface BrowserAuthOptions {
      * for the user-facing flavour. Defaults to `"bottom-right"`.
      */
     badgePosition?: BadgePosition;
+    /**
+     * "Report a problem" (`client.report`): the badge's popover offers it,
+     * and its dot turns red for a while after an uncaught error of the
+     * page. `open` shows the report window.
+     */
+    report?: BadgeReport;
+}
+/** What the badge needs of `client.report`. */
+export interface BadgeReport {
+    recorder: ProblemRecorder;
+    open: () => void;
 }
 /** Four-corner anchor for the floating activity badge. */
 export type BadgePosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
@@ -91,6 +103,7 @@ export declare class BrowserAuth {
      *  activity ring / LED / popover. nullable for tests / non-browser. */
     private readonly tracker;
     private readonly badgePosition;
+    private readonly report;
     private token;
     private expiresAt;
     private signInMode;

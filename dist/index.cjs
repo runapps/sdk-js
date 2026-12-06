@@ -30,10 +30,13 @@ __export(src_exports, {
   Client: () => RunApps,
   FilesRemote: () => FilesRemote,
   KeepAwake: () => KeepAwake,
+  ProblemRecorder: () => ProblemRecorder,
   RealtimeSession: () => RealtimeSession,
+  ReportService: () => ReportService,
   RunApps: () => RunApps,
   RunJobs: () => RunApps,
   SDKEvents: () => SDKEvents,
+  SDK_VERSION: () => SDK_VERSION,
   ServerFunctionError: () => ServerFunctionError,
   ServerService: () => ServerService,
   ServerTools: () => ServerTools,
@@ -59,6 +62,7 @@ __export(src_exports, {
   encodeHandoff: () => encodeHandoff,
   encodeImageUrl: () => encodeImageUrl,
   fillOrder: () => fillOrder,
+  fitContext: () => fitContext,
   float32FromPCM16: () => float32FromPCM16,
   getOptionsSchema: () => getOptionsSchema,
   hasCapabilityTag: () => hasCapabilityTag,
@@ -85,7 +89,8 @@ __export(src_exports, {
   userMessage: () => userMessage,
   userMessageParts: () => userMessageParts,
   validateRequest: () => validateRequest,
-  videoPart: () => videoPart
+  videoPart: () => videoPart,
+  withoutQueries: () => withoutQueries
 });
 module.exports = __toCommonJS(src_exports);
 
@@ -3581,6 +3586,218 @@ var ActivityTracker = class {
   }
 };
 
+// src/version.ts
+var SDK_VERSION = "0.29.0";
+
+// src/report.ts
+var KEEP = 20;
+var FRESH_ERROR_MS = 5 * 6e4;
+var MAX_CONTEXT_BYTES = 6e4;
+var clip = (s, n) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
+function withoutQueries(text) {
+  return text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s()?#]+)[?#][^\s()]*?(?=(?::\d+){0,2}(?:[\s()]|$))/gi, "$1");
+}
+function isNoise(name, message) {
+  return name === "AbortError" || /^ResizeObserver loop/.test(message);
+}
+var ProblemRecorder = class {
+  constructor() {
+    __publicField(this, "errors", []);
+    __publicField(this, "calls", []);
+    __publicField(this, "lastErrorAt", 0);
+    __publicField(this, "handledAt", 0);
+    __publicField(this, "startedAt", Date.now());
+    __publicField(this, "listeners", /* @__PURE__ */ new Set());
+  }
+  /** Listen to the page's uncaught errors. Returns the way to stop. */
+  watch(target) {
+    const onError = (e) => {
+      const ev = e;
+      if (typeof ev.message !== "string" || !ev.message) return;
+      const err = ev.error;
+      this.addError({
+        kind: "error",
+        name: typeof err?.name === "string" ? err.name : "",
+        message: ev.message,
+        ...typeof err?.stack === "string" && { stack: err.stack },
+        ...ev.filename && { source: `${withoutQueries(ev.filename)}:${ev.lineno ?? 0}:${ev.colno ?? 0}` }
+      });
+    };
+    const onRejection = (e) => {
+      const reason = e.reason;
+      const r = reason;
+      let message;
+      if (r && typeof r === "object" && typeof r.message === "string") message = r.message;
+      else if (typeof reason === "string") message = reason;
+      else {
+        try {
+          message = JSON.stringify(reason) ?? String(reason);
+        } catch {
+          message = String(reason);
+        }
+      }
+      this.addError({
+        kind: "rejection",
+        name: r && typeof r === "object" && typeof r.name === "string" ? r.name : "",
+        message,
+        ...r && typeof r === "object" && typeof r.stack === "string" && { stack: r.stack }
+      });
+    };
+    target.addEventListener("error", onError);
+    target.addEventListener("unhandledrejection", onRejection);
+    return () => {
+      target.removeEventListener("error", onError);
+      target.removeEventListener("unhandledrejection", onRejection);
+    };
+  }
+  /** Listen to the SDK's own calls. Returns the way to stop. */
+  attach(events) {
+    const offs = [
+      events.on("request:end", (e) => {
+        if (e.capability === "files") return;
+        this.addCall({ at: (/* @__PURE__ */ new Date()).toISOString(), capability: e.capability, model: e.model, ok: true, ms: Math.round(e.latencyMs) });
+      }),
+      events.on("request:error", (e) => {
+        if (e.capability === "files" && e.statusCode === 404) return;
+        this.addCall({
+          at: (/* @__PURE__ */ new Date()).toISOString(),
+          capability: e.capability,
+          model: e.model,
+          ok: false,
+          ...e.statusCode !== void 0 && { status: e.statusCode },
+          ms: Math.round(e.latencyMs),
+          error: clip(withoutQueries(e.error?.message ?? ""), 300)
+        });
+      })
+    ];
+    return () => {
+      for (const off of offs) off();
+    };
+  }
+  /** Record an error (also what `watch` calls). */
+  addError(e) {
+    if (isNoise(e.name ?? "", e.message)) return;
+    const message = clip(withoutQueries(e.message), 500);
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    const last = this.errors[this.errors.length - 1];
+    if (last && last.message === message && last.kind === e.kind) {
+      last.count = (last.count ?? 1) + 1;
+      last.at = at;
+    } else {
+      this.errors.push({
+        at,
+        kind: e.kind,
+        message,
+        ...e.stack && { stack: clip(withoutQueries(e.stack), 1500) },
+        ...e.source && { source: clip(withoutQueries(e.source), 300) }
+      });
+      if (this.errors.length > KEEP) this.errors.shift();
+    }
+    this.lastErrorAt = Date.now();
+    this.notify();
+  }
+  addCall(c) {
+    this.calls.push(c);
+    if (this.calls.length > KEEP) this.calls.shift();
+  }
+  /** An uncaught error happened in the last few minutes and no report
+   *  was opened since: the badge offers to report it. */
+  hasFreshError(now = Date.now()) {
+    return this.lastErrorAt > this.handledAt && now - this.lastErrorAt < FRESH_ERROR_MS;
+  }
+  /** The user opened the report window (or sent one): stop offering. */
+  markHandled() {
+    this.handledAt = Date.now();
+    this.notify();
+  }
+  /** Oldest first. */
+  snapshot() {
+    return { errors: this.errors.map((e) => ({ ...e })), calls: this.calls.map((c) => ({ ...c })) };
+  }
+  /** What a report carries, small enough for the server to take. */
+  context() {
+    const { errors, calls } = this.snapshot();
+    const w = typeof window !== "undefined" ? window : void 0;
+    const nav = typeof navigator !== "undefined" ? navigator : void 0;
+    const ctx = {
+      sdk: SDK_VERSION,
+      ...nav?.language && { lang: nav.language },
+      ...w && typeof w.innerWidth === "number" && { viewport: [w.innerWidth, w.innerHeight] },
+      ...w && typeof w.devicePixelRatio === "number" && { dpr: w.devicePixelRatio },
+      ...nav && typeof nav.onLine === "boolean" && { online: nav.onLine },
+      open_s: Math.round((Date.now() - this.startedAt) / 1e3),
+      errors,
+      calls
+    };
+    return fitContext(ctx);
+  }
+  onChange(cb) {
+    this.listeners.add(cb);
+    return () => this.listeners.delete(cb);
+  }
+  notify() {
+    for (const cb of this.listeners) {
+      try {
+        cb();
+      } catch {
+      }
+    }
+  }
+};
+var byteLength = (s) => typeof TextEncoder !== "undefined" ? new TextEncoder().encode(s).length : s.length * 3;
+function fitContext(ctx, max = MAX_CONTEXT_BYTES) {
+  const out = { ...ctx, errors: [...ctx.errors], calls: [...ctx.calls] };
+  const tooBig = () => byteLength(JSON.stringify(out)) > max;
+  while (tooBig() && out.errors.length > 3) out.errors.shift();
+  if (tooBig()) out.errors = out.errors.map(({ stack: _stack, ...rest }) => rest);
+  while (tooBig() && out.calls.length > 0) out.calls.shift();
+  while (tooBig() && out.errors.length > 0) out.errors.shift();
+  return out;
+}
+var ReportService = class {
+  constructor(transport, recorder, opts = {}) {
+    __publicField(this, "transport", transport);
+    __publicField(this, "opts", opts);
+    /** What the page remembers for a report. */
+    __publicField(this, "recorder");
+    this.recorder = recorder;
+  }
+  /** The app's build, as the client was told. */
+  get appVersion() {
+    return this.opts.appVersion ?? "";
+  }
+  /** The path a report says it came from. Never the query or the hash:
+   *  they can hold what the user typed. */
+  page() {
+    try {
+      return typeof location !== "undefined" ? location.pathname : "";
+    } catch {
+      return "";
+    }
+  }
+  /** Open the SDK's report window. Does nothing outside a browser. */
+  open(prefill) {
+    this.opts.openDialog?.(this, prefill);
+  }
+  /** Send a report to the app's creator. Needs the app's own sign-in. */
+  async send(input, init) {
+    const message = input.message.trim();
+    if (!message) throw new Error("runapps: a report needs a message");
+    const form = new FormData();
+    form.append("message", message);
+    form.append("app_version", this.appVersion);
+    form.append("page", input.page ?? this.page());
+    form.append("context", JSON.stringify(this.recorder.context()));
+    if (input.screenshot) {
+      const ext = input.screenshot.type === "image/png" ? "png" : input.screenshot.type === "image/webp" ? "webp" : "jpg";
+      form.append("screenshot", input.screenshot, `screenshot.${ext}`);
+    }
+    const res = await this.transport.postMultipart("/v1/reports", form, init);
+    this.recorder.markHandled();
+    return res;
+  }
+};
+
 // src/sync/codec.ts
 var TAG = "$rt";
 var BIN_CTORS = {
@@ -3945,6 +4162,145 @@ function extractKey(value, keyPath) {
   return k === void 0 ? void 0 : k;
 }
 
+// src/ui-text.ts
+var EN = {
+  signedIn: "Signed in",
+  signedInWith: "Signed in with RunApps",
+  dashboard: "Open dashboard \u2192",
+  signOut: "Sign out",
+  active: "Active",
+  inFlight: "{n} in flight",
+  noneInFlight: "No calls in flight.",
+  recent: "Recent",
+  lastN: "last {n}",
+  nothingYet: "Nothing yet this session.",
+  sync: "Sync",
+  synced: "synced {time}",
+  syncOff: "Not signed in",
+  syncIdle: "Up to date",
+  syncing: "Syncing\u2026",
+  syncOffline: "Offline",
+  syncRetrying: "Retrying",
+  pending: "{n} pending",
+  session: "Session",
+  calls: "{n} calls",
+  call: "1 call",
+  errors: "{n} errors",
+  error: "1 error",
+  justNow: "just now",
+  secondsAgo: "{n}s ago",
+  minutesAgo: "{n}m ago",
+  hoursAgo: "{n}h ago",
+  report: "Report a problem",
+  reportAfterError: "Something went wrong just now. Report it?",
+  reportTitle: "Report a problem",
+  reportIntro: "Goes to the people who make this app.",
+  reportPlaceholder: "What happened? What were you doing when it did?",
+  reportMessageLabel: "What went wrong",
+  capture: "Capture this page",
+  capturing: "Capturing\u2026",
+  choose: "Choose a picture",
+  pasteHint: "or paste one",
+  screenshot: "Screenshot",
+  removeScreenshot: "Remove the screenshot",
+  notAPicture: "That file is not a picture.",
+  captureFailed: "The page could not be captured. Choose or paste a picture instead.",
+  alsoSent: "Also sent",
+  alsoSentHint: "to help find the cause",
+  sentVersion: "App version",
+  sentPage: "Page",
+  sentBrowser: "Browser",
+  sentErrors: "Errors in this page",
+  sentCalls: "Last calls",
+  none: "none",
+  failed: "failed",
+  ok: "ok",
+  cancel: "Cancel",
+  send: "Send",
+  sending: "Sending\u2026",
+  sent: "Sent. Thank you.",
+  needMessage: "Say what went wrong first.",
+  sendFailed: "The report was not sent: {error}",
+  tooMany: "You have sent many reports in the last hour. Try again later.",
+  signInFirst: "Sign in to send a report.",
+  close: "Close"
+};
+var ZH = {
+  signedIn: "\u5DF2\u767B\u5F55",
+  signedInWith: "\u5DF2\u901A\u8FC7 RunApps \u767B\u5F55",
+  dashboard: "\u6253\u5F00\u540E\u53F0 \u2192",
+  signOut: "\u9000\u51FA\u767B\u5F55",
+  active: "\u8FDB\u884C\u4E2D",
+  inFlight: "{n} \u4E2A\u8FDB\u884C\u4E2D",
+  noneInFlight: "\u6CA1\u6709\u8FDB\u884C\u4E2D\u7684\u8C03\u7528\u3002",
+  recent: "\u6700\u8FD1",
+  lastN: "\u6700\u8FD1 {n} \u6B21",
+  nothingYet: "\u672C\u6B21\u6253\u5F00\u8FD8\u6CA1\u6709\u8C03\u7528\u3002",
+  sync: "\u540C\u6B65",
+  synced: "{time}\u540C\u6B65",
+  syncOff: "\u672A\u767B\u5F55",
+  syncIdle: "\u5DF2\u662F\u6700\u65B0",
+  syncing: "\u540C\u6B65\u4E2D\u2026",
+  syncOffline: "\u79BB\u7EBF",
+  syncRetrying: "\u91CD\u8BD5\u4E2D",
+  pending: "{n} \u9879\u5F85\u540C\u6B65",
+  session: "\u672C\u6B21",
+  calls: "{n} \u6B21\u8C03\u7528",
+  call: "1 \u6B21\u8C03\u7528",
+  errors: "{n} \u6B21\u5931\u8D25",
+  error: "1 \u6B21\u5931\u8D25",
+  justNow: "\u521A\u521A",
+  secondsAgo: "{n} \u79D2\u524D",
+  minutesAgo: "{n} \u5206\u949F\u524D",
+  hoursAgo: "{n} \u5C0F\u65F6\u524D",
+  report: "\u62A5\u544A\u95EE\u9898",
+  reportAfterError: "\u521A\u624D\u51FA\u9519\u4E86\uFF0C\u62A5\u544A\u4E00\u4E0B\uFF1F",
+  reportTitle: "\u62A5\u544A\u95EE\u9898",
+  reportIntro: "\u4F1A\u53D1\u7ED9\u8FD9\u4E2A\u5E94\u7528\u7684\u4F5C\u8005\u3002",
+  reportPlaceholder: "\u53D1\u751F\u4E86\u4EC0\u4E48\uFF1F\u5F53\u65F6\u4F60\u5728\u505A\u4EC0\u4E48\uFF1F",
+  reportMessageLabel: "\u95EE\u9898\u63CF\u8FF0",
+  capture: "\u622A\u53D6\u5F53\u524D\u9875\u9762",
+  capturing: "\u6B63\u5728\u622A\u53D6\u2026",
+  choose: "\u9009\u62E9\u56FE\u7247",
+  pasteHint: "\u4E5F\u53EF\u4EE5\u76F4\u63A5\u7C98\u8D34",
+  screenshot: "\u622A\u56FE",
+  removeScreenshot: "\u79FB\u9664\u622A\u56FE",
+  notAPicture: "\u8FD9\u4E2A\u6587\u4EF6\u4E0D\u662F\u56FE\u7247\u3002",
+  captureFailed: "\u6CA1\u80FD\u622A\u5230\u9875\u9762\uFF0C\u8BF7\u6539\u7528\u9009\u62E9\u56FE\u7247\u6216\u7C98\u8D34\u3002",
+  alsoSent: "\u4E00\u5E76\u53D1\u9001",
+  alsoSentHint: "\u7528\u6765\u67E5\u627E\u539F\u56E0",
+  sentVersion: "\u5E94\u7528\u7248\u672C",
+  sentPage: "\u9875\u9762",
+  sentBrowser: "\u6D4F\u89C8\u5668",
+  sentErrors: "\u9875\u9762\u91CC\u7684\u62A5\u9519",
+  sentCalls: "\u6700\u8FD1\u7684\u8C03\u7528",
+  none: "\u65E0",
+  failed: "\u5931\u8D25",
+  ok: "\u6210\u529F",
+  cancel: "\u53D6\u6D88",
+  send: "\u53D1\u9001",
+  sending: "\u6B63\u5728\u53D1\u9001\u2026",
+  sent: "\u5DF2\u53D1\u9001\uFF0C\u8C22\u8C22\u3002",
+  needMessage: "\u8BF7\u5148\u5199\u4E0B\u9047\u5230\u7684\u95EE\u9898\u3002",
+  sendFailed: "\u6CA1\u6709\u53D1\u51FA\u53BB\uFF1A{error}",
+  tooMany: "\u4F60\u5728\u4E00\u5C0F\u65F6\u5185\u53D1\u9001\u7684\u62A5\u544A\u592A\u591A\u4E86\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002",
+  signInFirst: "\u767B\u5F55\u540E\u624D\u80FD\u53D1\u9001\u62A5\u544A\u3002",
+  close: "\u5173\u95ED"
+};
+function uiLang() {
+  let lang = "";
+  try {
+    lang = typeof document !== "undefined" && document.documentElement?.lang || typeof navigator !== "undefined" && navigator.language || "";
+  } catch {
+  }
+  return /^zh\b/i.test(lang) ? "zh" : "en";
+}
+function ui(key, vars) {
+  let s = (uiLang() === "zh" ? ZH : EN)[key];
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
+  return s;
+}
+
 // src/browser-auth.ts
 var TOKEN_REFRESH_MARGIN_S = 60;
 var STORAGE_KEY_BASE = "__runapps_auth_v1__";
@@ -3977,6 +4333,7 @@ var BrowserAuth = class {
      *  activity ring / LED / popover. nullable for tests / non-browser. */
     __publicField(this, "tracker");
     __publicField(this, "badgePosition");
+    __publicField(this, "report");
     __publicField(this, "token", null);
     __publicField(this, "expiresAt", 0);
     __publicField(this, "signInMode");
@@ -4027,6 +4384,7 @@ var BrowserAuth = class {
     this.project = opts.project ?? null;
     this.events = opts.events ?? null;
     this.badgePosition = opts.badgePosition ?? "bottom-right";
+    this.report = opts.report ?? null;
     this.signInMode = opts.signInMode ?? "redirect";
     if (this.events && !this.hideBadge) {
       this.tracker = new ActivityTracker();
@@ -4500,6 +4858,7 @@ var BrowserAuth = class {
         dashboardUrl,
         tracker: this.tracker,
         position: this.badgePosition,
+        report: this.report,
         // Bind through `this` so the popover's Sign-out button runs
         // BrowserAuth.signOut (clears token cache + flips signed-out
         // flag + dispatches the auth event); a plain method reference
@@ -4620,15 +4979,15 @@ function popoverCssForRect(rect) {
   return `${verticalAnchor};${horizontalAnchor}`;
 }
 function mountActivityBadge(opts) {
-  const { id, user, dashboardUrl, tracker, position, onSignOut } = opts;
+  const { id, user, dashboardUrl, tracker, position, report, onSignOut } = opts;
   const corners = badgeCornerStyles(position);
   let currentPopoverCss = corners.popover;
   ensurePulseKeyframes();
-  const el = document.createElement("button");
-  el.id = id;
-  el.type = "button";
-  el.setAttribute("aria-label", "RunApps activity status");
-  el.style.cssText = [
+  const el2 = document.createElement("button");
+  el2.id = id;
+  el2.type = "button";
+  el2.setAttribute("aria-label", "RunApps activity status");
+  el2.style.cssText = [
     "position:fixed",
     corners.badge,
     "z-index:2147483647",
@@ -4658,13 +5017,13 @@ function mountActivityBadge(opts) {
     "-webkit-appearance:none",
     "transition:background-color 120ms ease-out, box-shadow 120ms ease-out"
   ].join(";");
-  el.addEventListener("mouseenter", () => {
-    el.style.backgroundColor = "rgba(30,30,40,0.7)";
-    el.style.boxShadow = "0 6px 20px rgba(0,0,0,0.22)";
+  el2.addEventListener("mouseenter", () => {
+    el2.style.backgroundColor = "rgba(30,30,40,0.7)";
+    el2.style.boxShadow = "0 6px 20px rgba(0,0,0,0.22)";
   });
-  el.addEventListener("mouseleave", () => {
-    el.style.backgroundColor = "rgba(15,15,20,0.55)";
-    el.style.boxShadow = "0 4px 16px rgba(0,0,0,0.15)";
+  el2.addEventListener("mouseleave", () => {
+    el2.style.backgroundColor = "rgba(15,15,20,0.55)";
+    el2.style.boxShadow = "0 4px 16px rgba(0,0,0,0.15)";
   });
   const avatarWrap = document.createElement("span");
   avatarWrap.style.cssText = [
@@ -4731,7 +5090,7 @@ function mountActivityBadge(opts) {
   avatarWrap.appendChild(ring);
   avatarWrap.appendChild(avatar);
   avatarWrap.appendChild(led);
-  el.appendChild(avatarWrap);
+  el2.appendChild(avatarWrap);
   let popover = null;
   let popoverOpen = false;
   let popoverOpenedBy = null;
@@ -4766,13 +5125,16 @@ function mountActivityBadge(opts) {
       popover = createPopover(user, dashboardUrl, currentPopoverCss, () => {
         closePopover();
         onSignOut();
-      });
+      }, report ? () => {
+        closePopover();
+        report.open();
+      } : null);
       popover.addEventListener("mouseenter", cancelClose);
       popover.addEventListener("mouseleave", () => {
         if (popoverOpenedBy === "hover") scheduleClose();
       });
     }
-    el.appendChild(popover);
+    el2.appendChild(popover);
     popoverOpen = true;
     popoverOpenedBy = by;
     requestRedraw();
@@ -4784,23 +5146,23 @@ function mountActivityBadge(opts) {
     popoverOpen = false;
     popoverOpenedBy = null;
   };
-  el.addEventListener("click", (e) => {
+  el2.addEventListener("click", (e) => {
     e.stopPropagation();
     popoverOpen ? closePopover() : openPopover("click");
   });
-  el.addEventListener("mouseenter", () => {
+  el2.addEventListener("mouseenter", () => {
     cancelClose();
     cancelOpen();
     openTimer = window.setTimeout(() => {
       if (!popoverOpen) openPopover("hover");
     }, 400);
   });
-  el.addEventListener("mouseleave", () => {
+  el2.addEventListener("mouseleave", () => {
     cancelOpen();
     if (popoverOpenedBy === "hover") scheduleClose();
   });
   document.addEventListener("click", (e) => {
-    if (popoverOpen && !el.contains(e.target)) closePopover();
+    if (popoverOpen && !el2.contains(e.target)) closePopover();
   });
   let dragStartClientX = 0;
   let dragStartClientY = 0;
@@ -4810,22 +5172,22 @@ function mountActivityBadge(opts) {
   let isDragging = false;
   let suppressNextClick = false;
   const applyAbsolutePos = (x, y) => {
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    el.style.right = "auto";
-    el.style.bottom = "auto";
+    el2.style.left = `${x}px`;
+    el2.style.top = `${y}px`;
+    el2.style.right = "auto";
+    el2.style.bottom = "auto";
   };
   let spot = null;
   const applySpot = (sp) => {
-    const r = el.getBoundingClientRect();
+    const r = el2.getBoundingClientRect();
     const c = r.width > 0 ? clampSpot(sp, r.width, r.height) : sp;
-    el.style.left = c.h === "l" ? `${c.x}px` : "auto";
-    el.style.right = c.h === "r" ? `${c.x}px` : "auto";
-    el.style.top = c.v === "t" ? `${c.y}px` : "auto";
-    el.style.bottom = c.v === "b" ? `${c.y}px` : "auto";
+    el2.style.left = c.h === "l" ? `${c.x}px` : "auto";
+    el2.style.right = c.h === "r" ? `${c.x}px` : "auto";
+    el2.style.top = c.v === "t" ? `${c.y}px` : "auto";
+    el2.style.bottom = c.v === "b" ? `${c.y}px` : "auto";
   };
   const recomputePopoverAnchor = () => {
-    const r = el.getBoundingClientRect();
+    const r = el2.getBoundingClientRect();
     currentPopoverCss = popoverCssForRect({
       left: r.left,
       top: r.top,
@@ -4843,17 +5205,17 @@ function mountActivityBadge(opts) {
       }
     }
   };
-  el.addEventListener("pointerdown", (e) => {
+  el2.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     pointerDown = true;
     isDragging = false;
     dragStartClientX = e.clientX;
     dragStartClientY = e.clientY;
-    const r = el.getBoundingClientRect();
+    const r = el2.getBoundingClientRect();
     dragStartBadgeLeft = r.left;
     dragStartBadgeTop = r.top;
   });
-  el.addEventListener("pointermove", (e) => {
+  el2.addEventListener("pointermove", (e) => {
     if (!pointerDown) return;
     const dx = e.clientX - dragStartClientX;
     const dy = e.clientY - dragStartClientY;
@@ -4863,13 +5225,13 @@ function mountActivityBadge(opts) {
       }
       isDragging = true;
       try {
-        el.setPointerCapture(e.pointerId);
+        el2.setPointerCapture(e.pointerId);
       } catch {
       }
-      el.style.cursor = "grabbing";
+      el2.style.cursor = "grabbing";
       if (popoverOpen) closePopover();
     }
-    const rect = el.getBoundingClientRect();
+    const rect = el2.getBoundingClientRect();
     const clamped = clampToViewport(
       dragStartBadgeLeft + dx,
       dragStartBadgeTop + dy,
@@ -4883,20 +5245,20 @@ function mountActivityBadge(opts) {
     pointerDown = false;
     if (!isDragging) return;
     isDragging = false;
-    el.style.cursor = "pointer";
+    el2.style.cursor = "pointer";
     try {
-      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      if (el2.hasPointerCapture(e.pointerId)) el2.releasePointerCapture(e.pointerId);
     } catch {
     }
-    spot = spotOfRect(el.getBoundingClientRect());
+    spot = spotOfRect(el2.getBoundingClientRect());
     writeBadgePosCookie(spot);
     applySpot(spot);
     recomputePopoverAnchor();
     suppressNextClick = true;
   };
-  el.addEventListener("pointerup", endDrag);
-  el.addEventListener("pointercancel", endDrag);
-  el.addEventListener(
+  el2.addEventListener("pointerup", endDrag);
+  el2.addEventListener("pointercancel", endDrag);
+  el2.addEventListener(
     "click",
     (e) => {
       if (suppressNextClick) {
@@ -4916,7 +5278,7 @@ function mountActivityBadge(opts) {
     });
   }
   const onResize = () => {
-    if (!el.isConnected) {
+    if (!el2.isConnected) {
       window.removeEventListener("resize", onResize);
       return;
     }
@@ -4930,10 +5292,13 @@ function mountActivityBadge(opts) {
   let seenChangeAt = void 0;
   const reconcile = () => {
     rafScheduled = false;
+    const troubled = !!report?.recorder.hasFreshError();
+    if (popoverOpen && popover) updateReportRow(popover, troubled);
     if (!tracker) {
       ring.style.opacity = "0";
       led.style.background = "rgba(255,255,255,0.2)";
       led.style.opacity = "0";
+      if (troubled) showTroubleLED(led);
       return;
     }
     const snap = tracker.snapshot();
@@ -4944,6 +5309,7 @@ function mountActivityBadge(opts) {
     }
     updateRing(ring, ringArc, RING_CIRC, snap);
     updateLED(led, snap);
+    if (troubled && snap.status !== "active") showTroubleLED(led);
     if (popoverOpen && popover) updatePopover(popover, snap);
     const needsLoop = snap.status !== "idle" || popoverOpen;
     if (needsLoop && intervalHandle === null) {
@@ -4965,8 +5331,14 @@ function mountActivityBadge(opts) {
   if (tracker) {
     tracker.onChange(requestRedraw);
   }
+  if (report) {
+    report.recorder.onChange(() => {
+      requestRedraw();
+      window.setTimeout(requestRedraw, FRESH_ERROR_MS + 1e3);
+    });
+  }
   requestRedraw();
-  return el;
+  return el2;
 }
 function updateRing(ring, arc, circ, snap) {
   if (snap.active.length === 0) {
@@ -5013,6 +5385,12 @@ function syncedPing(avatarWrap, led) {
     }
   }, 1250);
 }
+function showTroubleLED(led) {
+  led.style.opacity = "1";
+  led.style.background = "#ef4444";
+  led.style.boxShadow = "0 0 0 2px rgba(239,68,68,0.3)";
+  led.style.animation = "";
+}
 function updateLED(led, snap) {
   led.style.opacity = "1";
   switch (snap.status) {
@@ -5050,7 +5428,7 @@ function updateLED(led, snap) {
       break;
   }
 }
-function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
+function createPopover(user, dashboardUrl, anchorCss, onSignOut, onReport) {
   const pop = document.createElement("div");
   pop.style.cssText = [
     "position:absolute",
@@ -5088,11 +5466,11 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
     "font-size:11px;font-weight:600;color:#fff"
   ].join(";");
   const headName = document.createElement("div");
-  headName.textContent = user.name || "Signed in";
+  headName.textContent = user.name || ui("signedIn");
   headName.title = user.name || "";
   headName.style.cssText = "font-size:12px;font-weight:500;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
   const headSub = document.createElement("div");
-  headSub.textContent = "Signed in with RunApps";
+  headSub.textContent = ui("signedInWith");
   headSub.style.cssText = "font-size:10px;color:rgba(255,255,255,0.5)";
   const headText = document.createElement("div");
   headText.style.cssText = "min-width:0";
@@ -5104,6 +5482,35 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
   const inner = document.createElement("div");
   inner.setAttribute("data-runapps-popover-content", "1");
   pop.appendChild(inner);
+  if (onReport) {
+    const reportBtn = document.createElement("button");
+    reportBtn.type = "button";
+    reportBtn.setAttribute("data-runapps-report", "1");
+    reportBtn.textContent = ui("report");
+    reportBtn.style.cssText = [
+      "display:block;width:100%",
+      "margin-top:10px;padding:6px 8px",
+      "border-radius:6px",
+      "border:1px solid rgba(255,255,255,0.14)",
+      "background:rgba(255,255,255,0.04)",
+      "color:#fff",
+      "font:inherit;font-size:11px;text-align:left",
+      "cursor:pointer",
+      "transition:background-color 120ms ease"
+    ].join(";");
+    reportBtn.addEventListener("mouseenter", () => {
+      reportBtn.style.backgroundColor = "rgba(255,255,255,0.1)";
+    });
+    reportBtn.addEventListener("mouseleave", () => {
+      reportBtn.style.backgroundColor = reportBtn.getAttribute("data-troubled") ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+    });
+    reportBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onReport();
+    });
+    pop.appendChild(reportBtn);
+  }
   const footer = document.createElement("div");
   footer.style.cssText = [
     "margin-top:10px;padding-top:8px",
@@ -5112,7 +5519,7 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
     "font-size:10px;color:rgba(255,255,255,0.6)"
   ].join(";");
   const dash = document.createElement("a");
-  dash.textContent = "Open dashboard \u2192";
+  dash.textContent = ui("dashboard");
   dash.href = dashboardUrl;
   dash.target = "_blank";
   dash.rel = "noopener noreferrer";
@@ -5120,7 +5527,7 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
   footer.appendChild(dash);
   const signOutBtn = document.createElement("button");
   signOutBtn.type = "button";
-  signOutBtn.textContent = "Sign out";
+  signOutBtn.textContent = ui("signOut");
   signOutBtn.style.cssText = [
     "background:none;border:0;padding:0;margin:0",
     "font:inherit;cursor:pointer",
@@ -5142,6 +5549,15 @@ function createPopover(user, dashboardUrl, anchorCss, onSignOut) {
   pop.appendChild(footer);
   return pop;
 }
+function updateReportRow(pop, troubled) {
+  const btn = pop.querySelector("[data-runapps-report]");
+  if (!btn || !!btn.getAttribute("data-troubled") === troubled) return;
+  if (troubled) btn.setAttribute("data-troubled", "1");
+  else btn.removeAttribute("data-troubled");
+  btn.textContent = ui(troubled ? "reportAfterError" : "report");
+  btn.style.borderColor = troubled ? "rgba(239,68,68,0.5)" : "rgba(255,255,255,0.14)";
+  btn.style.backgroundColor = troubled ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+}
 function updatePopover(pop, snap) {
   const inner = pop.querySelector("[data-runapps-popover-content]");
   if (!inner) return;
@@ -5155,19 +5571,19 @@ function updatePopover(pop, snap) {
 function renderSyncSection(sync, now) {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  const hint = sync.lastSyncedAt ? `synced ${relativeTime(now - sync.lastSyncedAt)}` : "\u2014";
-  sec.appendChild(sectionLabel("Sync", hint));
+  const hint = sync.lastSyncedAt ? ui("synced", { time: relativeTime(now - sync.lastSyncedAt) }) : "\u2014";
+  sec.appendChild(sectionLabel(ui("sync"), hint));
   const row = document.createElement("div");
   row.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:10px";
   const left = document.createElement("span");
   const dot = document.createElement("span");
   dot.textContent = "\u25CF ";
   const label = {
-    off: ["Not signed in", "rgba(255,255,255,0.4)"],
-    idle: ["Up to date", "#10b981"],
-    syncing: ["Syncing\u2026", "#3b82f6"],
-    offline: ["Offline", "#f59e0b"],
-    error: ["Retrying", "#f59e0b"]
+    off: [ui("syncOff"), "rgba(255,255,255,0.4)"],
+    idle: [ui("syncIdle"), "#10b981"],
+    syncing: [ui("syncing"), "#3b82f6"],
+    offline: [ui("syncOffline"), "#f59e0b"],
+    error: [ui("syncRetrying"), "#f59e0b"]
   };
   const [text, color] = label[sync.state] ?? ["", "#fff"];
   dot.style.color = color;
@@ -5176,7 +5592,7 @@ function renderSyncSection(sync, now) {
   left.appendChild(document.createTextNode(text));
   const right = document.createElement("span");
   right.style.cssText = "color:rgba(255,255,255,0.7);font-variant-numeric:tabular-nums";
-  right.textContent = sync.pending > 0 ? `${sync.pending} pending` : "";
+  right.textContent = sync.pending > 0 ? ui("pending", { n: sync.pending }) : "";
   right.title = sync.error ?? "";
   row.appendChild(left);
   row.appendChild(right);
@@ -5186,11 +5602,11 @@ function renderSyncSection(sync, now) {
 function renderActiveSection(snap, now) {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  sec.appendChild(sectionLabel("Active", snap.active.length > 0 ? `${snap.active.length} in flight` : "\u2014"));
+  sec.appendChild(sectionLabel(ui("active"), snap.active.length > 0 ? ui("inFlight", { n: snap.active.length }) : "\u2014"));
   if (snap.active.length === 0) {
     const empty = document.createElement("div");
     empty.style.cssText = "color:rgba(255,255,255,0.4);font-size:10px;padding:2px 0";
-    empty.textContent = "No calls in flight.";
+    empty.textContent = ui("noneInFlight");
     sec.appendChild(empty);
     return sec;
   }
@@ -5214,11 +5630,11 @@ function renderActiveSection(snap, now) {
 function renderRecentSection(snap, now) {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  sec.appendChild(sectionLabel("Recent", snap.recent.length > 0 ? `last ${Math.min(snap.recent.length, 5)}` : "\u2014"));
+  sec.appendChild(sectionLabel(ui("recent"), snap.recent.length > 0 ? ui("lastN", { n: Math.min(snap.recent.length, 5) }) : "\u2014"));
   if (snap.recent.length === 0) {
     const empty = document.createElement("div");
     empty.style.cssText = "color:rgba(255,255,255,0.4);font-size:10px;padding:2px 0";
-    empty.textContent = "Nothing yet this session.";
+    empty.textContent = ui("nothingYet");
     sec.appendChild(empty);
     return sec;
   }
@@ -5246,15 +5662,15 @@ function renderRecentSection(snap, now) {
 }
 function renderSessionSection(s, now) {
   const sec = document.createElement("div");
-  sec.appendChild(sectionLabel("Session", relativeTime(now - s.startedAt)));
+  sec.appendChild(sectionLabel(ui("session"), relativeTime(now - s.startedAt)));
   const row = document.createElement("div");
   row.style.cssText = "display:flex;justify-content:space-between;gap:12px;color:rgba(255,255,255,0.85);font-size:10px";
   const calls = document.createElement("span");
-  calls.textContent = `${s.totalCalls} call${s.totalCalls === 1 ? "" : "s"}`;
+  calls.textContent = s.totalCalls === 1 ? ui("call") : ui("calls", { n: s.totalCalls });
   const cost = document.createElement("span");
   cost.textContent = `$${s.totalCostUSD.toFixed(4)}`;
   const errors = document.createElement("span");
-  errors.textContent = s.errorCount > 0 ? `${s.errorCount} error${s.errorCount === 1 ? "" : "s"}` : "0 errors";
+  errors.textContent = s.errorCount === 1 ? ui("error") : ui("errors", { n: s.errorCount });
   if (s.errorCount > 0) errors.style.color = "#ef4444";
   row.appendChild(calls);
   row.appendChild(cost);
@@ -5280,10 +5696,10 @@ function sectionLabel(title, hint) {
   return lbl;
 }
 function relativeTime(ms) {
-  if (ms < 1500) return "just now";
-  if (ms < 6e4) return `${Math.round(ms / 1e3)}s ago`;
-  if (ms < 36e5) return `${Math.round(ms / 6e4)}m ago`;
-  return `${Math.round(ms / 36e5)}h ago`;
+  if (ms < 1500) return ui("justNow");
+  if (ms < 6e4) return ui("secondsAgo", { n: Math.round(ms / 1e3) });
+  if (ms < 36e5) return ui("minutesAgo", { n: Math.round(ms / 6e4) });
+  return ui("hoursAgo", { n: Math.round(ms / 36e5) });
 }
 
 // src/shared.ts
@@ -8550,6 +8966,436 @@ function nonNegative(v, fallback) {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
 }
 
+// src/report-ui.ts
+var ROOT_ID = "__runapps_report__";
+var SHOT_MAX = 1600;
+var FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,'PingFang SC','Microsoft YaHei',sans-serif";
+var SHEET = `
+#${ROOT_ID}, #${ROOT_ID} * { box-sizing: border-box; }
+#${ROOT_ID} textarea::placeholder { color: rgba(255,255,255,0.38); }
+#${ROOT_ID} textarea:focus { outline: none; border-color: rgba(255,255,255,0.45); }
+#${ROOT_ID} button { font: inherit; cursor: pointer; }
+#${ROOT_ID} button:disabled { opacity: 0.5; cursor: default; }
+#${ROOT_ID} button:focus-visible, #${ROOT_ID} summary:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+#${ROOT_ID} [data-ghost]:not(:disabled):hover { background: rgba(255,255,255,0.1); }
+#${ROOT_ID} [data-primary]:not(:disabled):hover { background: #e5e7eb; }
+#${ROOT_ID} [data-x]:hover { color: #fff; }
+#${ROOT_ID} summary { cursor: pointer; list-style: none; }
+#${ROOT_ID} summary::-webkit-details-marker { display: none; }
+#${ROOT_ID} summary::before { content: "\u25B8"; display: inline-block; width: 12px; color: rgba(255,255,255,0.5); }
+#${ROOT_ID} details[open] > summary::before { content: "\u25BE"; }
+@media (prefers-reduced-motion: no-preference) {
+  #${ROOT_ID} [data-panel] { animation: __runapps_report_in__ 140ms ease-out; }
+}
+@keyframes __runapps_report_in__ { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+`;
+function el(tag, css, text) {
+  const node = document.createElement(tag);
+  if (css) node.style.cssText = css.join(";");
+  if (text !== void 0) node.textContent = text;
+  return node;
+}
+function browserLabel(ua) {
+  const named = [
+    ["Edge", /Edg\/(\d+)/],
+    ["Opera", /OPR\/(\d+)/],
+    ["Firefox", /Firefox\/(\d+)/],
+    ["Chrome", /Chrome\/(\d+)/],
+    ["Safari", /Version\/(\d+).*Safari/]
+  ];
+  let browser = "";
+  for (const [name, re] of named) {
+    const m = re.exec(ua);
+    if (m) {
+      browser = `${name} ${m[1]}`;
+      break;
+    }
+  }
+  const os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return [browser, os].filter(Boolean).join(" \xB7 ") || ua.slice(0, 60);
+}
+function fitSize(width, height, max = SHOT_MAX) {
+  const longer = Math.max(width, height);
+  if (!(longer > 0)) return { width: 0, height: 0 };
+  const scale = Math.min(1, max / longer);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+function toJpeg(source, width, height) {
+  const size = fitSize(width, height);
+  if (!size.width) return Promise.resolve(null);
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.resolve(null);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, size.width, size.height);
+  ctx.drawImage(source, 0, 0, size.width, size.height);
+  return new Promise((resolve) => canvas.toBlob((b) => resolve(b), "image/jpeg", 0.85));
+}
+async function pictureOf(file) {
+  try {
+    if (typeof createImageBitmap === "function") {
+      const bmp = await createImageBitmap(file);
+      try {
+        return await toJpeg(bmp, bmp.width, bmp.height);
+      } finally {
+        bmp.close?.();
+      }
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("not a picture"));
+        img.src = url;
+      });
+      return await toJpeg(img, img.naturalWidth, img.naturalHeight);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } catch {
+    return null;
+  }
+}
+function canCapture() {
+  return typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
+}
+async function captureTab() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: "browser" },
+      audio: false,
+      // Chrome: offer this tab first, and no other screen or tab.
+      preferCurrentTab: true,
+      selfBrowserSurface: "include",
+      surfaceSwitching: "exclude",
+      monitorTypeSurfaces: "exclude"
+    });
+  } catch {
+    return null;
+  }
+  try {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    await new Promise((r) => setTimeout(r, 350));
+    return await toJpeg(video, video.videoWidth, video.videoHeight);
+  } catch {
+    return null;
+  } finally {
+    for (const track2 of stream.getTracks()) track2.stop();
+  }
+}
+function reasonOf(err) {
+  if (err instanceof APIError) {
+    if (err.statusCode === 429) return ui("tooMany");
+    if (err.statusCode === 401) return ui("signInFirst");
+    return ui("sendFailed", { error: err.message.replace(/^runapps: \d+ [^:]*: /, "") });
+  }
+  return ui("sendFailed", { error: err instanceof Error ? err.message : String(err) });
+}
+function openReportDialog(service, opts = {}) {
+  if (typeof document === "undefined") return () => {
+  };
+  const existing = document.getElementById(ROOT_ID);
+  if (existing) {
+    existing.querySelector("textarea")?.focus();
+    return () => existing.remove();
+  }
+  service.recorder.markHandled();
+  const root = el("div", [
+    "position:fixed;inset:0",
+    "z-index:2147483647",
+    "display:flex;align-items:center;justify-content:center",
+    "padding:12px",
+    "background:rgba(0,0,0,0.5)",
+    `font:400 13px/1.5 ${FONT}`,
+    "color:#fff",
+    "text-align:left",
+    "-webkit-font-smoothing:antialiased"
+  ]);
+  root.id = ROOT_ID;
+  const sheet = el("style", null, SHEET);
+  root.appendChild(sheet);
+  const panel = el("div", [
+    "width:440px;max-width:100%",
+    "max-height:100%",
+    "display:flex;flex-direction:column;gap:12px",
+    "overflow-y:auto",
+    "padding:16px",
+    "border-radius:12px",
+    "background:rgb(22,22,28)",
+    "border:1px solid rgba(255,255,255,0.12)",
+    "box-shadow:0 20px 60px rgba(0,0,0,0.5)"
+  ]);
+  panel.setAttribute("data-panel", "");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-modal", "true");
+  panel.setAttribute("aria-labelledby", `${ROOT_ID}title`);
+  root.appendChild(panel);
+  const head = el("div", ["display:flex;align-items:flex-start;justify-content:space-between;gap:12px"]);
+  const headText = el("div", ["min-width:0"]);
+  const title = el("h2", ["margin:0", "font:600 15px/1.3 inherit", "font-family:inherit", "color:#fff"], ui("reportTitle"));
+  title.id = `${ROOT_ID}title`;
+  headText.appendChild(title);
+  headText.appendChild(el("p", ["margin:2px 0 0", "font-size:12px", "color:rgba(255,255,255,0.6)"], ui("reportIntro")));
+  const x = el("button", ["flex-shrink:0", "width:24px;height:24px", "margin:-2px -4px 0 0;padding:0", "background:none;border:0;border-radius:6px", "font-size:18px;line-height:1", "color:rgba(255,255,255,0.55)"], "\xD7");
+  x.type = "button";
+  x.setAttribute("data-x", "");
+  x.setAttribute("aria-label", ui("close"));
+  head.appendChild(headText);
+  head.appendChild(x);
+  panel.appendChild(head);
+  const message = el("textarea", [
+    "display:block;width:100%",
+    "min-height:104px;max-height:40vh",
+    "margin:0;padding:8px 10px",
+    "resize:vertical",
+    "border-radius:8px",
+    "border:1px solid rgba(255,255,255,0.18)",
+    "background:rgba(255,255,255,0.06)",
+    "color:#fff",
+    `font:400 13px/1.5 ${FONT}`
+  ]);
+  message.placeholder = ui("reportPlaceholder");
+  message.setAttribute("aria-label", ui("reportMessageLabel"));
+  message.maxLength = 4e3;
+  message.value = opts.message ?? "";
+  panel.appendChild(message);
+  let shot = null;
+  let shotUrl = "";
+  const ghost = ["padding:5px 10px", "border-radius:7px", "border:1px solid rgba(255,255,255,0.18)", "background:transparent", "color:#fff", "font-size:12px"];
+  const shotRow = el("div", ["display:flex;flex-wrap:wrap;align-items:center;gap:8px"]);
+  const captureBtn = el("button", ghost, ui("capture"));
+  captureBtn.type = "button";
+  captureBtn.setAttribute("data-ghost", "");
+  const chooseBtn = el("button", ghost, ui("choose"));
+  chooseBtn.type = "button";
+  chooseBtn.setAttribute("data-ghost", "");
+  const pasteHint = el("span", ["font-size:12px", "color:rgba(255,255,255,0.45)"], ui("pasteHint"));
+  if (canCapture()) shotRow.appendChild(captureBtn);
+  shotRow.appendChild(chooseBtn);
+  shotRow.appendChild(pasteHint);
+  panel.appendChild(shotRow);
+  const preview = el("div", ["display:none", "position:relative", "border-radius:8px", "border:1px solid rgba(255,255,255,0.18)", "background:rgba(0,0,0,0.35)", "overflow:hidden"]);
+  const previewImg = el("img", ["display:block", "width:100%", "max-height:200px", "object-fit:contain"]);
+  previewImg.alt = ui("screenshot");
+  const removeBtn = el("button", ["position:absolute;top:6px;right:6px", "width:24px;height:24px;padding:0", "border-radius:50%", "border:1px solid rgba(255,255,255,0.25)", "background:rgba(15,15,20,0.85)", "color:#fff", "font-size:15px;line-height:1"], "\xD7");
+  removeBtn.type = "button";
+  removeBtn.setAttribute("aria-label", ui("removeScreenshot"));
+  preview.appendChild(previewImg);
+  preview.appendChild(removeBtn);
+  panel.appendChild(preview);
+  const picker = el("input", ["display:none"]);
+  picker.type = "file";
+  picker.accept = "image/*";
+  picker.tabIndex = -1;
+  panel.appendChild(picker);
+  const snap = service.recorder.snapshot();
+  const also = el("details", ["font-size:12px", "color:rgba(255,255,255,0.75)"]);
+  const summary = el("summary", ["color:rgba(255,255,255,0.75)"]);
+  summary.appendChild(document.createTextNode(ui("alsoSent")));
+  summary.appendChild(el("span", ["margin-left:6px", "color:rgba(255,255,255,0.45)"], ui("alsoSentHint")));
+  also.appendChild(summary);
+  const facts = el("div", ["margin-top:8px", "padding:8px 10px", "border-radius:8px", "background:rgba(255,255,255,0.05)", "display:flex;flex-direction:column;gap:6px", "max-height:180px;overflow-y:auto", "overflow-wrap:anywhere"]);
+  const fact = (name, value) => {
+    const row = el("div", ["display:flex;gap:10px"]);
+    row.appendChild(el("span", ["flex:0 0 96px", "color:rgba(255,255,255,0.5)"], name));
+    if (typeof value === "string") row.appendChild(el("span", ["min-width:0", "color:rgba(255,255,255,0.9)"], value));
+    else row.appendChild(value);
+    facts.appendChild(row);
+  };
+  const lines = (items, color) => {
+    const box = el("div", ["min-width:0", "display:flex;flex-direction:column;gap:2px"]);
+    items.forEach((text, i) => box.appendChild(el("span", [`color:${color(i)}`], text)));
+    return box;
+  };
+  fact(ui("sentVersion"), service.appVersion || "\u2014");
+  fact(ui("sentPage"), service.page() || "/");
+  fact(ui("sentBrowser"), browserLabel(typeof navigator !== "undefined" ? navigator.userAgent : ""));
+  fact(
+    ui("sentErrors"),
+    snap.errors.length === 0 ? ui("none") : lines(
+      snap.errors.map((e) => e.count && e.count > 1 ? `${e.message} \xD7${e.count}` : e.message),
+      () => "#fca5a5"
+    )
+  );
+  fact(
+    ui("sentCalls"),
+    snap.calls.length === 0 ? ui("none") : lines(
+      snap.calls.map((c) => `${c.ok ? "\u2713" : "\u2717"} ${c.model || c.capability} \xB7 ${c.ok ? ui("ok") : `${ui("failed")}${c.status ? ` ${c.status}` : ""}`}`),
+      (i) => snap.calls[i].ok ? "rgba(255,255,255,0.9)" : "#fca5a5"
+    )
+  );
+  also.appendChild(facts);
+  panel.appendChild(also);
+  const status = el("p", ["margin:0", "min-height:18px", "font-size:12px", "color:#fca5a5"]);
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  panel.appendChild(status);
+  const foot = el("div", ["display:flex;justify-content:flex-end;gap:8px"]);
+  const cancelBtn = el("button", [...ghost, "padding:7px 14px", "font-size:13px"], ui("cancel"));
+  cancelBtn.type = "button";
+  cancelBtn.setAttribute("data-ghost", "");
+  const sendBtn = el("button", ["padding:7px 16px", "border-radius:7px", "border:1px solid #fff", "background:#fff", "color:#111", "font-size:13px;font-weight:600"], ui("send"));
+  sendBtn.type = "button";
+  sendBtn.setAttribute("data-primary", "");
+  foot.appendChild(cancelBtn);
+  foot.appendChild(sendBtn);
+  panel.appendChild(foot);
+  let busy = false;
+  let closed = false;
+  const lastFocus = document.activeElement;
+  const say = (text, good = false) => {
+    status.textContent = text;
+    status.style.color = good ? "#86efac" : "#fca5a5";
+  };
+  const setShot = (blob) => {
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    shot = blob;
+    shotUrl = blob ? URL.createObjectURL(blob) : "";
+    previewImg.src = shotUrl;
+    preview.style.display = blob ? "block" : "none";
+    shotRow.style.display = blob ? "none" : "flex";
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (shotUrl) URL.revokeObjectURL(shotUrl);
+    document.removeEventListener("keydown", onKey, true);
+    root.remove();
+    try {
+      lastFocus?.focus?.();
+    } catch {
+    }
+  };
+  const takeFile = async (file) => {
+    if (!file) return;
+    const picture = await pictureOf(file);
+    if (closed) return;
+    if (!picture) {
+      say(ui("notAPicture"));
+      return;
+    }
+    say("");
+    setShot(picture);
+  };
+  captureBtn.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    captureBtn.textContent = ui("capturing");
+    root.style.visibility = "hidden";
+    const picture = await captureTab();
+    root.style.visibility = "";
+    captureBtn.textContent = ui("capture");
+    busy = false;
+    if (closed) return;
+    if (picture) {
+      say("");
+      setShot(picture);
+    } else {
+      say(ui("captureFailed"));
+    }
+    message.focus();
+  });
+  chooseBtn.addEventListener("click", () => picker.click());
+  picker.addEventListener("change", () => {
+    void takeFile(picker.files?.[0]);
+    picker.value = "";
+  });
+  removeBtn.addEventListener("click", () => {
+    setShot(null);
+    message.focus();
+  });
+  root.addEventListener("paste", (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        e.preventDefault();
+        void takeFile(item.getAsFile());
+        return;
+      }
+    }
+  });
+  const send = async () => {
+    if (busy) return;
+    if (opts.signedIn === false) {
+      say(ui("signInFirst"));
+      return;
+    }
+    if (!message.value.trim()) {
+      say(ui("needMessage"));
+      message.focus();
+      return;
+    }
+    busy = true;
+    sendBtn.disabled = cancelBtn.disabled = message.disabled = captureBtn.disabled = chooseBtn.disabled = removeBtn.disabled = true;
+    sendBtn.textContent = ui("sending");
+    say("");
+    try {
+      await service.send({ message: message.value, ...shot && { screenshot: shot } });
+      say(ui("sent"), true);
+      sendBtn.textContent = ui("send");
+      setTimeout(close, 1400);
+    } catch (err) {
+      busy = false;
+      sendBtn.disabled = cancelBtn.disabled = message.disabled = captureBtn.disabled = chooseBtn.disabled = removeBtn.disabled = false;
+      sendBtn.textContent = ui("send");
+      say(reasonOf(err));
+    }
+  };
+  sendBtn.addEventListener("click", () => void send());
+  cancelBtn.addEventListener("click", close);
+  x.addEventListener("click", () => {
+    if (!busy) close();
+  });
+  root.addEventListener("mousedown", (e) => {
+    if (e.target === root && !busy && !message.value.trim() && !shot) close();
+  });
+  function onKey(e) {
+    if (root.style.visibility === "hidden") return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!busy) close();
+    } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void send();
+    } else if (e.key === "Tab") {
+      const stops = Array.from(panel.querySelectorAll("button, textarea, summary")).filter((n) => !n.disabled && n.offsetParent !== null);
+      if (stops.length === 0) return;
+      const first = stops[0];
+      const last = stops[stops.length - 1];
+      const at = document.activeElement;
+      if (!panel.contains(at)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && at === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && at === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  }
+  document.addEventListener("keydown", onKey, true);
+  for (const type of ["keydown", "keyup", "keypress", "wheel", "pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "touchstart", "touchend"]) {
+    root.addEventListener(type, (e) => e.stopPropagation());
+  }
+  if (opts.signedIn === false) say(ui("signInFirst"));
+  document.body.appendChild(root);
+  message.focus();
+  return close;
+}
+
 // src/client.ts
 var DEFAULT_BASE_URL = "https://www.runapps.ai";
 var RunApps = class {
@@ -8618,11 +9464,23 @@ var RunApps = class {
      * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
      */
     __publicField(this, "keepAwake");
+    /**
+     * "Report a problem": the user tells the app's creator what went
+     * wrong. `open()` shows the SDK's own window (also a row of the
+     * badge's popover): a sentence, an optional screenshot the user
+     * attaches and sees first, and what the page remembered — its last
+     * uncaught errors and platform calls. `send()` is the same for a form
+     * of the app's own. Nothing is ever sent by itself.
+     */
+    __publicField(this, "report");
     const provider = options.authProvider ?? (!options.apiKey && !options.apiKeyResolver && typeof window !== "undefined" ? "runapps" : "static");
     let apiKeyResolver = options.apiKeyResolver;
     let baseURL = options.baseURL;
     let onUnauthorized;
     let peekToken;
+    const recorder = new ProblemRecorder();
+    recorder.attach(this.events);
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") recorder.watch(window);
     if (provider === "runapps" || provider === "runjobs") {
       baseURL = baseURL ?? "https://www.runapps.ai";
       const showBadge = options.showIdentityBadge !== void 0 ? options.showIdentityBadge : options.hideIdentityBadge !== void 0 ? !options.hideIdentityBadge : true;
@@ -8634,6 +9492,9 @@ var RunApps = class {
         // pass even when the caller never subscribes — emit is a few
         // property reads when nobody's listening.
         events: this.events,
+        // The service is made further down (it needs the transport,
+        // which needs this auth): the badge only calls it on a click.
+        report: { recorder, open: () => this.report.open() },
         ...options.badgePosition !== void 0 && { badgePosition: options.badgePosition },
         ...options.project !== void 0 && { project: options.project },
         ...options.signInMode !== void 0 && { signInMode: options.signInMode }
@@ -8677,6 +9538,18 @@ var RunApps = class {
     this.shared = new SharedService(transport, this.files, options.project);
     this.server = new ServerService(transport, options.project);
     this.transport = transport;
+    this.report = new ReportService(transport, recorder, {
+      ...options.appVersion !== void 0 && { appVersion: options.appVersion },
+      ...typeof document !== "undefined" && {
+        openDialog: (service, prefill) => {
+          openReportDialog(service, {
+            ...prefill?.message !== void 0 && { message: prefill.message },
+            // A key-based client has no sign-in of its own to wait for.
+            signedIn: this.auth ? this.auth.user !== null : true
+          });
+        }
+      }
+    });
     this.keepAwake = options.keepAwake === false ? { supported: false, active: false, hold: () => () => {
     } } : new KeepAwake(this.events, typeof options.keepAwake === "object" ? options.keepAwake : {});
     const wantSync = options.sync ?? this.auth !== null;

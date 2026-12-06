@@ -8,6 +8,8 @@
 export { RunApps, RunApps as Client, RunApps as RunJobs, type ClientOptions, type AuthProvider } from "./client.js";
 export { SDKEvents, newRequestId, type RequestStartEvent, type RequestStreamDeltaEvent, type RequestEndEvent, type RequestErrorEvent, type JobPollEvent, type SDKEventMap, type SDKCapability, type Unsubscribe, } from "./events.js";
 export { KeepAwake, type KeepAwakeOptions, type KeepAwakeHoldOptions, type KeepAwakeHandle, type KeepAwakeEnv, type WakeLockSentinelLike, } from "./keep-awake.js";
+export { ReportService, ProblemRecorder, fitContext, withoutQueries, type ReportInput, type ReportOptions, type ReportContext, type RecordedError, type RecordedCall, } from "./report.js";
+export { SDK_VERSION } from "./version.js";
 export { ActivityTracker, type ActiveCall, type CompletedCall, type SessionStats, type ActivitySnapshot, } from "./activity-tracker.js";
 export { BrowserAuth, type BrowserAuthOptions, type BrowserUser } from "./browser-auth.js";
 export { AppsService, encodeHandoff, decodeHandoff, parseHandoffPayload, appSlugOf, appOriginFrom, isAppOrigin, isFilesURL, type HandoffAction, type HandoffFile, type HandoffSource, type HandoffPayload, type ReceivedHandoff, type ReceiveAnswer, type ReceiveOptions, type ReceiverApp, type SendOptions, } from "./apps.js";

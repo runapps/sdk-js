@@ -766,6 +766,28 @@ client.keepAwake.active;     // is it being kept on now
 
 What it cannot do: a page in the background loses the lock (the SDK asks again when the page is shown, if work is still going on), and nothing stops the user from locking the phone or switching apps. For work that must survive that, use an async job and keep its id (`submitGenerate` + `waitGenerate`, `submitSpeech` + `waitSpeech`, `video.generate` + `wait`, …; see below), or a [server function](#server-functions).
 
+## Reports from your users
+
+The badge's popover has **Report a problem**. A user writes what went wrong, may attach a screenshot (captured from the page, pasted or picked; they see it before it goes) and sends it to you. You read reports on the app's publish page under *User reports*, or through the MCP tools `list_app_reports`, `get_app_report` and `resolve_app_report`. You are not told who sent one: each reporter is a short code, the same for one person within your app.
+
+A report also carries what the page remembered, so you can find the cause:
+
+- the app's version, if you say what it is: `new RunApps({ project, appVersion: "1.4.2" })`
+- the page's path, never its query or fragment
+- the last 20 uncaught errors and unhandled rejections of the page, with stacks
+- the last 20 platform calls and how each ended
+- the browser, window size, language and SDK version
+
+Addresses in errors and stacks lose their query and fragment before they are kept. All of it stays in the page's memory until a user sends a report: the SDK sends nothing by itself. After an uncaught error the badge's dot turns red for a few minutes and the popover's row asks whether to report it.
+
+```ts
+client.report.open();                                  // the SDK's window, from a button of your own
+client.report.open({ message: "Export stopped at 80%" }); // with words already in it
+await client.report.send({ message, screenshot });     // from a form of your own; screenshot is a Blob
+```
+
+`send` needs the app's own sign-in (a report belongs to an app), takes a JPEG, PNG or WebP of 4 MB at most, and a user may send ten an hour. The window is in Chinese when the page's `<html lang>` (else the browser's language) is, in English otherwise, and so is the badge's popover.
+
 ## Models
 
 ```ts
@@ -1070,6 +1092,8 @@ Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.a
 Sync: `client.sync.status()`, `now()`, `pause()`, `resume()`; option `sync`; events `sync:state`, `db:change`.
 
 Screen: `client.keepAwake.hold()`, `supported`, `active`; option `keepAwake`.
+
+Reports: `client.report.open()`, `send()`; option `appVersion`.
 
 Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`, `allowedValuesFor`, `validateRequest`, `mediaSlots`, `inputModes`, `pickMode`, `placeMedia`, `placedFields`, `citation`, `describeRules`, `getOptionsSchema` (deprecated), `supportsVoiceClone`, `supportsInstructText`, `defaultVoice`, `encodeImageUrl`, `decodeMediaUrl`, `parseJSONLoose`, `pcm16FromFloat32`, `float32FromPCM16`, `bytesToBase64`, `base64ToBytes`, `ServerTools`, and the message builders `userMessage`, `systemMessage`, `assistantMessage`, `toolResultMessage`, `userMessageParts`, `textPart`, `imagePart`, `videoPart`, `audioPart`.
 

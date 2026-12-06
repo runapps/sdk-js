@@ -37,6 +37,18 @@ export {
   type WakeLockSentinelLike,
 } from "./keep-awake.js";
 export {
+  ReportService,
+  ProblemRecorder,
+  fitContext,
+  withoutQueries,
+  type ReportInput,
+  type ReportOptions,
+  type ReportContext,
+  type RecordedError,
+  type RecordedCall,
+} from "./report.js";
+export { SDK_VERSION } from "./version.js";
+export {
   ActivityTracker,
   type ActiveCall,
   type CompletedCall,

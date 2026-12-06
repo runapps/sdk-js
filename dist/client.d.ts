@@ -15,6 +15,7 @@ import { ToolsService, WebService } from "./tools.js";
 import { type SyncOptions, type SyncState } from "./sync/index.js";
 import { SDKEvents } from "./events.js";
 import { type KeepAwakeHandle, type KeepAwakeOptions } from "./keep-awake.js";
+import { ReportService } from "./report.js";
 /**
  * Auth strategy.
  *
@@ -129,6 +130,12 @@ export interface ClientOptions {
      * `client.keepAwake.hold()`. See `client.keepAwake`.
      */
     keepAwake?: boolean | KeepAwakeOptions;
+    /**
+     * What the app calls its build ("1.4.2", a git describe…). It rides
+     * along with a report the user sends from the badge's "Report a
+     * problem" (`client.report`), so the creator knows which build it was.
+     */
+    appVersion?: string;
 }
 /**
  * Top-level RunApps SDK client.  Construct once, share across services.
@@ -225,6 +232,15 @@ export declare class RunApps {
      * browser cannot, or with `keepAwake: false`, `hold()` does nothing.
      */
     readonly keepAwake: KeepAwakeHandle;
+    /**
+     * "Report a problem": the user tells the app's creator what went
+     * wrong. `open()` shows the SDK's own window (also a row of the
+     * badge's popover): a sentence, an optional screenshot the user
+     * attaches and sees first, and what the page remembered — its last
+     * uncaught errors and platform calls. `send()` is the same for a form
+     * of the app's own. Nothing is ever sent by itself.
+     */
+    readonly report: ReportService;
     constructor(options?: ClientOptions);
     /** Force a redirect to the runapps.ai grant page.  No-op in static
      *  auth mode or in Node. */

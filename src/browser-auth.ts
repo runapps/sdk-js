@@ -23,7 +23,9 @@
 
 import { ActivityTracker, type ActivitySnapshot, type SessionStats } from "./activity-tracker.js";
 import type { SDKEvents } from "./events.js";
+import { FRESH_ERROR_MS, type ProblemRecorder } from "./report.js";
 import { hash32 } from "./sync/codec.js";
+import { ui } from "./ui-text.js";
 
 export interface BrowserAuthOptions {
   /**
@@ -89,6 +91,18 @@ export interface BrowserAuthOptions {
    * for the user-facing flavour. Defaults to `"bottom-right"`.
    */
   badgePosition?: BadgePosition;
+  /**
+   * "Report a problem" (`client.report`): the badge's popover offers it,
+   * and its dot turns red for a while after an uncaught error of the
+   * page. `open` shows the report window.
+   */
+  report?: BadgeReport;
+}
+
+/** What the badge needs of `client.report`. */
+export interface BadgeReport {
+  recorder: ProblemRecorder;
+  open: () => void;
 }
 
 /** Four-corner anchor for the floating activity badge. */
@@ -187,6 +201,7 @@ export class BrowserAuth {
    *  activity ring / LED / popover. nullable for tests / non-browser. */
   private readonly tracker: ActivityTracker | null;
   private readonly badgePosition: BadgePosition;
+  private readonly report: BadgeReport | null;
   private token: string | null = null;
   private expiresAt = 0;
   private signInMode: "redirect" | "popup";
@@ -204,6 +219,7 @@ export class BrowserAuth {
     this.project = opts.project ?? null;
     this.events = opts.events ?? null;
     this.badgePosition = opts.badgePosition ?? "bottom-right";
+    this.report = opts.report ?? null;
     this.signInMode = opts.signInMode ?? "redirect";
     if (this.events && !this.hideBadge) {
       this.tracker = new ActivityTracker();
@@ -847,6 +863,7 @@ export class BrowserAuth {
         dashboardUrl,
         tracker: this.tracker,
         position: this.badgePosition,
+        report: this.report,
         // Bind through `this` so the popover's Sign-out button runs
         // BrowserAuth.signOut (clears token cache + flips signed-out
         // flag + dispatches the auth event); a plain method reference
@@ -905,6 +922,8 @@ interface MountOpts {
   dashboardUrl: string;
   tracker: ActivityTracker | null;
   position: BadgePosition;
+  /** "Report a problem", when the client offers it. */
+  report: BadgeReport | null;
   /** Fired when the user clicks the popover's "Sign out" link.
    *  Wires up to BrowserAuth.signOut so the token cache is cleared
    *  and the in-tab state flips to signed-out without a reload. */
@@ -1110,7 +1129,7 @@ function popoverCssForRect(rect: { left: number; top: number; width: number; hei
 }
 
 function mountActivityBadge(opts: MountOpts): HTMLButtonElement {
-  const { id, user, dashboardUrl, tracker, position, onSignOut } = opts;
+  const { id, user, dashboardUrl, tracker, position, report, onSignOut } = opts;
   const corners = badgeCornerStyles(position);
 
   // `currentPopoverCss` starts at the corner-derived anchor and gets
@@ -1303,7 +1322,10 @@ function mountActivityBadge(opts: MountOpts): HTMLButtonElement {
         // hover/click handlers' state.
         closePopover();
         onSignOut();
-      });
+      }, report ? () => {
+        closePopover();
+        report.open();
+      } : null);
       // Attach hover handlers ONCE — the popover element is reused
       // across open/close cycles, so .remove() / .appendChild()
       // doesn't shake the listeners off.
@@ -1552,11 +1574,14 @@ function mountActivityBadge(opts: MountOpts): HTMLButtonElement {
 
   const reconcile = () => {
     rafScheduled = false;
+    const troubled = !!report?.recorder.hasFreshError();
+    if (popoverOpen && popover) updateReportRow(popover, troubled);
     if (!tracker) {
       // No event bus → static badge. Hide ring + LED.
       ring.style.opacity = "0";
       led.style.background = "rgba(255,255,255,0.2)";
       led.style.opacity = "0";
+      if (troubled) showTroubleLED(led);
       return;
     }
     const snap = tracker.snapshot();
@@ -1569,6 +1594,9 @@ function mountActivityBadge(opts: MountOpts): HTMLButtonElement {
     }
     updateRing(ring, ringArc, RING_CIRC, snap);
     updateLED(led, snap);
+    // The page itself broke a moment ago: a steady red dot, unless a
+    // call is in flight (its pulse says more).
+    if (troubled && snap.status !== "active") showTroubleLED(led);
     if (popoverOpen && popover) updatePopover(popover, snap);
     // Schedule the next paint only if there's reason. When the
     // popover is open we want the elapsed seconds to tick; when
@@ -1600,6 +1628,13 @@ function mountActivityBadge(opts: MountOpts): HTMLButtonElement {
   // per second) still paints at most once per frame.
   if (tracker) {
     tracker.onChange(requestRedraw);
+  }
+  if (report) {
+    report.recorder.onChange(() => {
+      requestRedraw();
+      // The dot goes out by itself once the error is no longer fresh.
+      window.setTimeout(requestRedraw, FRESH_ERROR_MS + 1000);
+    });
   }
 
   // Initial paint so the user sees their LED/ring state at mount
@@ -1678,6 +1713,14 @@ function syncedPing(avatarWrap: HTMLElement, led: HTMLSpanElement): void {
   }, 1250);
 }
 
+/** The dot after an uncaught error of the page: steady red. */
+function showTroubleLED(led: HTMLSpanElement): void {
+  led.style.opacity = "1";
+  led.style.background = "#ef4444";
+  led.style.boxShadow = "0 0 0 2px rgba(239,68,68,0.3)";
+  led.style.animation = "";
+}
+
 function updateLED(led: HTMLSpanElement, snap: ActivitySnapshot): void {
   led.style.opacity = "1"; // the resting branches below hide it again
   switch (snap.status) {
@@ -1721,7 +1764,7 @@ function updateLED(led: HTMLSpanElement, snap: ActivitySnapshot): void {
   }
 }
 
-function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: string, onSignOut: () => void): HTMLDivElement {
+function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: string, onSignOut: () => void, onReport: (() => void) | null): HTMLDivElement {
   const pop = document.createElement("div");
   pop.style.cssText = [
     "position:absolute",
@@ -1762,11 +1805,11 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
     "font-size:11px;font-weight:600;color:#fff",
   ].join(";");
   const headName = document.createElement("div");
-  headName.textContent = user.name || "Signed in";
+  headName.textContent = user.name || ui("signedIn");
   headName.title = user.name || "";
   headName.style.cssText = "font-size:12px;font-weight:500;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
   const headSub = document.createElement("div");
-  headSub.textContent = "Signed in with RunApps";
+  headSub.textContent = ui("signedInWith");
   headSub.style.cssText = "font-size:10px;color:rgba(255,255,255,0.5)";
   const headText = document.createElement("div");
   headText.style.cssText = "min-width:0";
@@ -1783,6 +1826,39 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
   inner.setAttribute("data-runapps-popover-content", "1");
   pop.appendChild(inner);
 
+  // "Report a problem": a row of its own above the links, since it is
+  // the one thing here that does something. After an uncaught error of
+  // the page it asks (updateReportRow).
+  if (onReport) {
+    const reportBtn = document.createElement("button");
+    reportBtn.type = "button";
+    reportBtn.setAttribute("data-runapps-report", "1");
+    reportBtn.textContent = ui("report");
+    reportBtn.style.cssText = [
+      "display:block;width:100%",
+      "margin-top:10px;padding:6px 8px",
+      "border-radius:6px",
+      "border:1px solid rgba(255,255,255,0.14)",
+      "background:rgba(255,255,255,0.04)",
+      "color:#fff",
+      "font:inherit;font-size:11px;text-align:left",
+      "cursor:pointer",
+      "transition:background-color 120ms ease",
+    ].join(";");
+    reportBtn.addEventListener("mouseenter", () => {
+      reportBtn.style.backgroundColor = "rgba(255,255,255,0.1)";
+    });
+    reportBtn.addEventListener("mouseleave", () => {
+      reportBtn.style.backgroundColor = reportBtn.getAttribute("data-troubled") ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+    });
+    reportBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onReport();
+    });
+    pop.appendChild(reportBtn);
+  }
+
   const footer = document.createElement("div");
   footer.style.cssText = [
     "margin-top:10px;padding-top:8px",
@@ -1791,7 +1867,7 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
     "font-size:10px;color:rgba(255,255,255,0.6)",
   ].join(";");
   const dash = document.createElement("a");
-  dash.textContent = "Open dashboard →";
+  dash.textContent = ui("dashboard");
   dash.href = dashboardUrl;
   dash.target = "_blank";
   dash.rel = "noopener noreferrer";
@@ -1806,7 +1882,7 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
   // that ends your session" cue.
   const signOutBtn = document.createElement("button");
   signOutBtn.type = "button";
-  signOutBtn.textContent = "Sign out";
+  signOutBtn.textContent = ui("signOut");
   signOutBtn.style.cssText = [
     "background:none;border:0;padding:0;margin:0",
     "font:inherit;cursor:pointer",
@@ -1830,6 +1906,18 @@ function createPopover(user: BrowserUser, dashboardUrl: string, anchorCss: strin
   return pop;
 }
 
+/** The report row's words: an offer after an uncaught error, its plain
+ *  name otherwise. */
+function updateReportRow(pop: HTMLDivElement, troubled: boolean): void {
+  const btn = pop.querySelector("[data-runapps-report]") as HTMLButtonElement | null;
+  if (!btn || !!btn.getAttribute("data-troubled") === troubled) return;
+  if (troubled) btn.setAttribute("data-troubled", "1");
+  else btn.removeAttribute("data-troubled");
+  btn.textContent = ui(troubled ? "reportAfterError" : "report");
+  btn.style.borderColor = troubled ? "rgba(239,68,68,0.5)" : "rgba(255,255,255,0.14)";
+  btn.style.backgroundColor = troubled ? "rgba(239,68,68,0.14)" : "rgba(255,255,255,0.04)";
+}
+
 function updatePopover(pop: HTMLDivElement, snap: ActivitySnapshot): void {
   const inner = pop.querySelector('[data-runapps-popover-content]') as HTMLDivElement | null;
   if (!inner) return;
@@ -1844,19 +1932,19 @@ function updatePopover(pop: HTMLDivElement, snap: ActivitySnapshot): void {
 function renderSyncSection(sync: NonNullable<ActivitySnapshot["sync"]>, now: number): HTMLDivElement {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  const hint = sync.lastSyncedAt ? `synced ${relativeTime(now - sync.lastSyncedAt)}` : "—";
-  sec.appendChild(sectionLabel("Sync", hint));
+  const hint = sync.lastSyncedAt ? ui("synced", { time: relativeTime(now - sync.lastSyncedAt) }) : "—";
+  sec.appendChild(sectionLabel(ui("sync"), hint));
   const row = document.createElement("div");
   row.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:10px";
   const left = document.createElement("span");
   const dot = document.createElement("span");
   dot.textContent = "● ";
   const label: Record<string, [string, string]> = {
-    off: ["Not signed in", "rgba(255,255,255,0.4)"],
-    idle: ["Up to date", "#10b981"],
-    syncing: ["Syncing…", "#3b82f6"],
-    offline: ["Offline", "#f59e0b"],
-    error: ["Retrying", "#f59e0b"],
+    off: [ui("syncOff"), "rgba(255,255,255,0.4)"],
+    idle: [ui("syncIdle"), "#10b981"],
+    syncing: [ui("syncing"), "#3b82f6"],
+    offline: [ui("syncOffline"), "#f59e0b"],
+    error: [ui("syncRetrying"), "#f59e0b"],
   };
   const [text, color] = label[sync.state] ?? ["", "#fff"];
   dot.style.color = color;
@@ -1865,7 +1953,7 @@ function renderSyncSection(sync: NonNullable<ActivitySnapshot["sync"]>, now: num
   left.appendChild(document.createTextNode(text));
   const right = document.createElement("span");
   right.style.cssText = "color:rgba(255,255,255,0.7);font-variant-numeric:tabular-nums";
-  right.textContent = sync.pending > 0 ? `${sync.pending} pending` : "";
+  right.textContent = sync.pending > 0 ? ui("pending", { n: sync.pending }) : "";
   right.title = sync.error ?? "";
   row.appendChild(left);
   row.appendChild(right);
@@ -1876,11 +1964,11 @@ function renderSyncSection(sync: NonNullable<ActivitySnapshot["sync"]>, now: num
 function renderActiveSection(snap: ActivitySnapshot, now: number): HTMLDivElement {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  sec.appendChild(sectionLabel("Active", snap.active.length > 0 ? `${snap.active.length} in flight` : "—"));
+  sec.appendChild(sectionLabel(ui("active"), snap.active.length > 0 ? ui("inFlight", { n: snap.active.length }) : "—"));
   if (snap.active.length === 0) {
     const empty = document.createElement("div");
     empty.style.cssText = "color:rgba(255,255,255,0.4);font-size:10px;padding:2px 0";
-    empty.textContent = "No calls in flight.";
+    empty.textContent = ui("noneInFlight");
     sec.appendChild(empty);
     return sec;
   }
@@ -1905,11 +1993,11 @@ function renderActiveSection(snap: ActivitySnapshot, now: number): HTMLDivElemen
 function renderRecentSection(snap: ActivitySnapshot, now: number): HTMLDivElement {
   const sec = document.createElement("div");
   sec.style.marginBottom = "10px";
-  sec.appendChild(sectionLabel("Recent", snap.recent.length > 0 ? `last ${Math.min(snap.recent.length, 5)}` : "—"));
+  sec.appendChild(sectionLabel(ui("recent"), snap.recent.length > 0 ? ui("lastN", { n: Math.min(snap.recent.length, 5) }) : "—"));
   if (snap.recent.length === 0) {
     const empty = document.createElement("div");
     empty.style.cssText = "color:rgba(255,255,255,0.4);font-size:10px;padding:2px 0";
-    empty.textContent = "Nothing yet this session.";
+    empty.textContent = ui("nothingYet");
     sec.appendChild(empty);
     return sec;
   }
@@ -1939,15 +2027,15 @@ function renderRecentSection(snap: ActivitySnapshot, now: number): HTMLDivElemen
 
 function renderSessionSection(s: SessionStats, now: number): HTMLDivElement {
   const sec = document.createElement("div");
-  sec.appendChild(sectionLabel("Session", relativeTime(now - s.startedAt)));
+  sec.appendChild(sectionLabel(ui("session"), relativeTime(now - s.startedAt)));
   const row = document.createElement("div");
   row.style.cssText = "display:flex;justify-content:space-between;gap:12px;color:rgba(255,255,255,0.85);font-size:10px";
   const calls = document.createElement("span");
-  calls.textContent = `${s.totalCalls} call${s.totalCalls === 1 ? "" : "s"}`;
+  calls.textContent = s.totalCalls === 1 ? ui("call") : ui("calls", { n: s.totalCalls });
   const cost = document.createElement("span");
   cost.textContent = `$${s.totalCostUSD.toFixed(4)}`;
   const errors = document.createElement("span");
-  errors.textContent = s.errorCount > 0 ? `${s.errorCount} error${s.errorCount === 1 ? "" : "s"}` : "0 errors";
+  errors.textContent = s.errorCount === 1 ? ui("error") : ui("errors", { n: s.errorCount });
   if (s.errorCount > 0) errors.style.color = "#ef4444";
   row.appendChild(calls);
   row.appendChild(cost);
@@ -1975,8 +2063,8 @@ function sectionLabel(title: string, hint: string): HTMLDivElement {
 }
 
 function relativeTime(ms: number): string {
-  if (ms < 1500) return "just now";
-  if (ms < 60_000) return `${Math.round(ms / 1000)}s ago`;
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m ago`;
-  return `${Math.round(ms / 3_600_000)}h ago`;
+  if (ms < 1500) return ui("justNow");
+  if (ms < 60_000) return ui("secondsAgo", { n: Math.round(ms / 1000) });
+  if (ms < 3_600_000) return ui("minutesAgo", { n: Math.round(ms / 60_000) });
+  return ui("hoursAgo", { n: Math.round(ms / 3_600_000) });
 }
