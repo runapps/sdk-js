@@ -142,6 +142,7 @@ Upload your build as a **zip** on the app's publish page:
 - **Asset paths.** Your app runs at the root of its own address, so absolute paths such as `/assets/app.js` work.
 - **Client-side routing.** A request for a path without a file extension that doesn't exist, such as `/settings`, gets your entry page.
 - **Hidden files.** Files and folders whose name starts with a dot, such as `.env` or `.git`, are never served.
+- **Large files loaded on demand** (a runtime such as Pyodide, wasm engines, models, language data, sample scenes) belong in your [public folder](#large-files-loaded-on-demand), not in the zip. The zip is what every visit starts from; the public folder is fetched only when the app asks for a file.
 
 You can upload a new zip at any time; it replaces the old one immediately.
 
@@ -438,6 +439,29 @@ if (await client.shared.canPublish()) {
 An update shows on the next read: a file is served with its ETag and revalidated each time. `_public/` is an ordinary folder of the creator's files, so it also appears on their Storage page and works with `client.files`, a personal key (`PUT /v1/p/<slug>/files/_public/…`) and agents. To update several files at once, write them under a new folder and switch `index.json` last, so a reader never sees half an update.
 
 Everything in the folder is public. Do not put anything there that only some users may see. A file that is an HTML page or an SVG downloads when opened directly; `<img>` and `fetch()` work as usual. What another user puts under `_public/` in their own files is just their own file: only the creator's folder is served. Over HTTP: `GET /v1/apps/<slug>/public/<path>` and `GET /v1/apps/<slug>/public?prefix=&cursor=&limit=`.
+
+### Large files loaded on demand
+
+The public folder is also served on your app's own address, at **`/__runapps/public/<path>`**:
+
+```js
+// _public/pyodide@0.29.0/… in your files
+const py = await loadPyodide({ indexURL: "/__runapps/public/pyodide@0.29.0/" });
+
+const scene = await fetch("/__runapps/public/scenes@2026-12-07/tavern.json").then((r) => r.json());
+const worker = new Worker("/__runapps/public/engine@1.4.0/worker.js");
+```
+
+This is the place for what the app loads only when a user needs it: a language runtime, wasm engines, ML models, OCR language data, 3D models, sample content. Keep the zip to the app itself.
+
+- **Same origin as the app.** Relative URLs work, there is no CORS to set up, cross-origin isolation (COEP) does not get in the way, and a `new Worker()` script may come from here, which a cross-origin URL may not.
+- **Cached for good when the address names a version.** A file inside a folder named `<name>@<version>/` (`pyodide@0.29.0/`, `models@2/`, `scenes@2026-12-07/`) is served as immutable, so a user downloads it once. The same holds for any file asked for with `?v=<etag>` (its ETag from `client.shared.list`, or its first 8 characters). Never overwrite a file in a versioned folder: browsers keep the old one for a year. Put a new version in a new folder and point the app at it.
+- **Other files are checked on every load**, as on `client.shared`: an overwrite shows at once.
+- **Large files come straight from storage.** The server redirects them to the object store, which answers Range requests, so a large model or video streams and seeks.
+- **Upload once** with `client.shared.put`, the Storage page, or a personal key: `PUT /v1/p/<slug>/files/_public/<path>`. Files count towards your storage like any other.
+- Pages (HTML, SVG, XML) are not served to be opened: they download. Scripts, wasm, JSON, media and archives are served with their type, taken from the file name when it was stored as `application/octet-stream`.
+
+The same files stay readable from anywhere at `https://www.runapps.ai/v1/apps/<slug>/public/<path>` (what `client.shared.url` returns), which is revalidated every time; use the app-origin address in the app itself.
 
 ## Sending files to another app
 
@@ -1104,7 +1128,7 @@ Helpers: `hasCapabilityTag`, `acceptsModality`, `acceptsField`, `requiresField`,
 | Address | What it serves |
 |---|---|
 | `www.runapps.ai` | The website, dashboard, sign-in and the API (`/v1`) |
-| `<slug>.runapps.dev` | Each app |
+| `<slug>.runapps.dev` | Each app; its public folder at `/__runapps/public/` |
 | `files.runapps.ai` | Public file links |
 
 ## License
