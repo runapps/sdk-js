@@ -35,6 +35,7 @@ export type { RealtimeEvent, RealtimeUsage, RealtimeCloseInfo, RealtimeConnectOp
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";
 export type { VideoGenerateParams, VideoTask, AssetVerifyEntry, VideoStatus, VideoUsageTokens, WaitOptions, } from "./video.js";
 export type { Quote } from "./quote.js";
+export { estimateCost, unitCostRange, type CostEstimate } from "./cost.js";
 export type { Me } from "./client.js";
 export type { AssetVerifyResult } from "./assets.js";
 export { AssetsService } from "./assets.js";

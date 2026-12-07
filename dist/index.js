@@ -34,6 +34,8 @@ export { mediaSlots, inputModes, pickMode, placeMedia, fillOrder, placedFields, 
 export { getOptionsSchema, acceptsField, requiresField, allowedValuesFor, } from "./model_options.js";
 export { validateRequest } from "./validate.js";
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";
+// The same price by the catalogue alone, offline (estimateCost)
+export { estimateCost, unitCostRange } from "./cost.js";
 export { AssetsService } from "./assets.js";
 // Media helpers (shared by image + video + chat-multimodal)
 export { encodeImageUrl, decodeMediaUrl } from "./media.js";

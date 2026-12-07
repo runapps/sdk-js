@@ -878,6 +878,8 @@ const e = await client.embeddings.create("text-embedding-3-small", { input: ["al
 
 `client.video.quote`, `client.image.quote` and `client.audio.quoteSpeech` take the same arguments as the call and return `{ total_cost, note }`: what the signed-in user would be charged, fees included, without running it. Video is the one to quote: a 30 s 1080p Seedance clip costs dollars, and the price depends on resolution, duration and reference clips. An upscale is priced by the size it makes (Topaz: one credit per 24 MP of output), so quote it too when the source can be large.
 
+`estimateCost(model, params)` gives the same call's price from the catalogue alone, at once and offline, in the same shape (`{ total_cost, note, unit_cost, units, unit, rate }`): the row of `fixed_cost_by_resolution` the gateway bills (`"<resolution>+audio"` while `generate_audio` is true, a quality's row for GPT Image, the dearest for a resolution the table lacks), the model's defaults for what the params leave out, seconds or `n` pictures. It leaves out what only the gateway knows (a fee per reference picture, a reference clip's seconds, a surcharge, platform and creator fees) and is null where the price depends on the result (tokens, speech). Show it while a `quote` is on its way, or to sum many calls; `unitCostRange(model)` is a picker's "$0.10–0.56 / s".
+
 A finished video is kept for 2 hours: `status.expires_at` (Unix seconds) is when `getContent` and `video_url` stop working. If the app needs the video later, save it before then:
 
 ```ts

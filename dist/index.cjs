@@ -61,6 +61,7 @@ __export(src_exports, {
   describeRules: () => describeRules,
   encodeHandoff: () => encodeHandoff,
   encodeImageUrl: () => encodeImageUrl,
+  estimateCost: () => estimateCost,
   fillOrder: () => fillOrder,
   fitContext: () => fitContext,
   float32FromPCM16: () => float32FromPCM16,
@@ -86,6 +87,7 @@ __export(src_exports, {
   systemMessage: () => systemMessage,
   textPart: () => textPart,
   toolResultMessage: () => toolResultMessage,
+  unitCostRange: () => unitCostRange,
   userMessage: () => userMessage,
   userMessageParts: () => userMessageParts,
   validateRequest: () => validateRequest,
@@ -393,13 +395,13 @@ var Transport = class {
     return { Authorization: `Bearer ${await this.resolveToken()}` };
   }
   async parseError(resp) {
-    const text = await resp.text();
+    const text2 = await resp.text();
     let type = "error";
-    let message = text || resp.statusText;
+    let message = text2 || resp.statusText;
     let code;
     let retryAfter;
     try {
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(text2);
       if (parsed.type) type = parsed.type;
       if (parsed.message) message = parsed.message;
       else if (typeof parsed.error === "string" && parsed.error) message = parsed.error;
@@ -519,9 +521,9 @@ async function wrapEvents(events, meta, fn, extractEnd) {
     throw err;
   }
 }
-function estimateTokens(text) {
-  if (!text) return 0;
-  return Math.max(1, Math.round(text.length / 4));
+function estimateTokens(text2) {
+  if (!text2) return 0;
+  return Math.max(1, Math.round(text2.length / 4));
 }
 async function* wrapStream(events, meta, source, extractDelta) {
   const id = newRequestId();
@@ -592,7 +594,7 @@ var systemMessage = (content) => ({ role: "system", content });
 var assistantMessage = (content) => ({ role: "assistant", content });
 var toolResultMessage = (toolCallId, content) => ({ role: "tool", tool_call_id: toolCallId, content });
 var userMessageParts = (...parts) => ({ role: "user", content: parts });
-var textPart = (text) => ({ type: "text", text });
+var textPart = (text2) => ({ type: "text", text: text2 });
 var imagePart = (url, detail) => ({
   type: "image_url",
   image_url: detail ? { url, detail } : { url }
@@ -747,9 +749,9 @@ var ChatService = class {
       for await (const chunk of this.streamOnce(this.roundParams(base, offered, messages, round >= rounds), init)) {
         last = chunk;
         if (chunk.usage) total.add(chunk.usage);
-        const choice = chunk.choices?.[0];
-        if (!choice) continue;
-        const d = choice.delta ?? {};
+        const choice2 = chunk.choices?.[0];
+        if (!choice2) continue;
+        const d = choice2.delta ?? {};
         content += d.content ?? "";
         reasoning += d.reasoning_content ?? d.reasoning ?? "";
         let ownDeltas = d.tool_calls;
@@ -766,13 +768,13 @@ var ChatService = class {
           }
         }
         const platformOnly = [...calls.values()].every((c) => names.has(c.name));
-        const finish = choice.finish_reason;
+        const finish = choice2.finish_reason;
         const hideFinish = !!finish && calls.size > 0 && platformOnly && round < rounds;
         if (!d.content && !d.reasoning_content && !d.reasoning && !ownDeltas?.length && !(finish && !hideFinish) && !d.role) continue;
         const delta = { ...d };
         if (ownDeltas?.length) delta.tool_calls = ownDeltas;
         else delete delta.tool_calls;
-        yield { ...chunk, usage: void 0, choices: [{ ...choice, delta, finish_reason: hideFinish ? null : finish }] };
+        yield { ...chunk, usage: void 0, choices: [{ ...choice2, delta, finish_reason: hideFinish ? null : finish }] };
       }
       const all = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args } }));
       const reply = { role: "assistant", content: content || null };
@@ -815,10 +817,10 @@ var ChatService = class {
       },
       init
     );
-    const text = completion.choices[0]?.message.content ?? "";
-    const value = parseJSONLoose(typeof text === "string" ? text : "");
+    const text2 = completion.choices[0]?.message.content ?? "";
+    const value = parseJSONLoose(typeof text2 === "string" ? text2 : "");
     if (value === void 0) {
-      throw new Error(`runapps: the model's reply is not JSON: ${String(text).slice(0, 200)}`);
+      throw new Error(`runapps: the model's reply is not JSON: ${String(text2).slice(0, 200)}`);
     }
     return { value, completion };
   }
@@ -872,10 +874,10 @@ var UsageSum = class {
     return out;
   }
 };
-function parseJSONLoose(text) {
-  if (typeof text !== "string") return void 0;
+function parseJSONLoose(text2) {
+  if (typeof text2 !== "string") return void 0;
   const attempts = [];
-  const trimmed = text.trim();
+  const trimmed = text2.trim();
   attempts.push(trimmed);
   const fence = /```(?:json|JSON|javascript|js)?\s*\n?([\s\S]*?)```/.exec(trimmed);
   if (fence?.[1]) attempts.push(fence[1].trim());
@@ -1010,10 +1012,10 @@ async function* parseSSE(body, signal) {
 var reasoningEffort = (model) => {
   const prop2 = model.input_schema?.properties?.reasoning_effort;
   const inputs = model.options?.inputs;
-  const field = model.input_schema ? prop2 || void 0 : inputs?.reasoning_effort;
-  if (!field) return null;
-  const levels = (field.enum ?? []).filter((v) => typeof v === "string");
-  const def = typeof field.default === "string" ? field.default : void 0;
+  const field2 = model.input_schema ? prop2 || void 0 : inputs?.reasoning_effort;
+  if (!field2) return null;
+  const levels = (field2.enum ?? []).filter((v) => typeof v === "string");
+  const def = typeof field2.default === "string" ? field2.default : void 0;
   return def ? { levels, default: def } : { levels };
 };
 var hasCapabilityTag = (model, id) => Array.isArray(model.capability_tags) && model.capability_tags.some((t) => t.id === id);
@@ -1895,8 +1897,8 @@ var RealtimeSession = class {
     this.send({ type: "input_audio_unmute.commit" });
   }
   /** Have the model speak `text` (a greeting, or a scripted line). */
-  say(text) {
-    this.send({ type: "speech_text_buffer.commit", text });
+  say(text2) {
+    this.send({ type: "speech_text_buffer.commit", text: text2 });
   }
   /** Interrupt the model's current reply. On a text-to-speech session this
    *  also drops the responses queued behind it: their `speak()` calls
@@ -1913,8 +1915,8 @@ var RealtimeSession = class {
   }
   /** Text-to-speech: send a piece of the text to speak (any size; the
    *  model finds the sentences). Opens a response if none is open. */
-  appendText(text) {
-    if (text) this.send({ type: "input_text.append", text });
+  appendText(text2) {
+    if (text2) this.send({ type: "input_text.append", text: text2 });
   }
   /** Text-to-speech: the open response's text is complete — the rest of
    *  its audio follows, then `response.done`. */
@@ -1930,7 +1932,7 @@ var RealtimeSession = class {
    * while a response is speaking queue behind it; don't run two at once
    * over the same session, or their text interleaves.
    */
-  async speak(text) {
+  async speak(text2) {
     let resolve;
     let reject;
     const promise = new Promise((res, rej) => {
@@ -1949,11 +1951,11 @@ var RealtimeSession = class {
       }
       this.appendText(piece);
     };
-    if (typeof text === "string") {
-      put(text);
+    if (typeof text2 === "string") {
+      put(text2);
     } else {
       try {
-        for await (const item of text) {
+        for await (const item of text2) {
           if (p.done) break;
           put(typeof item === "string" ? item : item?.choices?.[0]?.delta?.content ?? "");
         }
@@ -2886,9 +2888,9 @@ var AppsService = class {
    */
   onReceive(handler, opts = {}) {
     const fn = opts.confirm ? async (h) => {
-      const choice = await confirmReceive(h);
-      if (choice === "later") return "later";
-      if (choice === "ignore") return void 0;
+      const choice2 = await confirmReceive(h);
+      if (choice2 === "later") return "later";
+      if (choice2 === "ignore") return void 0;
       return handler(h);
     } : handler;
     this.handlers.push(fn);
@@ -3296,9 +3298,9 @@ function showSendMenu(anchor, apps, zh, pick) {
       img.style.cssText = "width:18px;height:18px;border-radius:4px;object-fit:cover;flex:none";
       item.append(img);
     }
-    const text = document.createElement("span");
-    text.textContent = action === "edit" ? zh ? `\u7528 ${app.name} \u7F16\u8F91` : `Edit in ${app.name}` : zh ? `\u5728 ${app.name} \u4E2D\u6253\u5F00` : `Open in ${app.name}`;
-    item.append(text);
+    const text2 = document.createElement("span");
+    text2.textContent = action === "edit" ? zh ? `\u7528 ${app.name} \u7F16\u8F91` : `Edit in ${app.name}` : zh ? `\u5728 ${app.name} \u4E2D\u6253\u5F00` : `Open in ${app.name}`;
+    item.append(text2);
     item.addEventListener("click", (e) => {
       e.stopPropagation();
       close();
@@ -3365,8 +3367,8 @@ async function confirmReceive(h) {
   const list = document.createElement("div");
   list.textContent = names;
   list.setAttribute("style", "white-space:pre-line;opacity:.75;font-size:13px;margin-bottom:14px;word-break:break-all");
-  const row = document.createElement("div");
-  row.setAttribute("style", "display:flex;justify-content:flex-end;gap:8px");
+  const row2 = document.createElement("div");
+  row2.setAttribute("style", "display:flex;justify-content:flex-end;gap:8px");
   const button = (label, value, primary = false) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -3376,8 +3378,8 @@ async function confirmReceive(h) {
     b.addEventListener("click", () => d.close(value));
     return b;
   };
-  row.append(button(t.ignore, "ignore"), button(t.later, "later"), button(t.receive, "receive", true));
-  d.append(title, list, row);
+  row2.append(button(t.ignore, "ignore"), button(t.later, "later"), button(t.receive, "receive", true));
+  d.append(title, list, row2);
   document.body.append(d);
   return new Promise((resolve) => {
     d.addEventListener("close", () => {
@@ -3386,7 +3388,7 @@ async function confirmReceive(h) {
       resolve(v === "receive" || v === "ignore" ? v : "later");
     }, { once: true });
     d.showModal();
-    row.lastElementChild?.focus();
+    row2.lastElementChild?.focus();
   });
 }
 function withLock(name, fn) {
@@ -3587,15 +3589,15 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.29.0";
+var SDK_VERSION = "0.30.0";
 
 // src/report.ts
 var KEEP = 20;
 var FRESH_ERROR_MS = 5 * 6e4;
 var MAX_CONTEXT_BYTES = 6e4;
 var clip = (s, n) => s.length > n ? `${s.slice(0, n)}\u2026` : s;
-function withoutQueries(text) {
-  return text.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s()?#]+)[?#][^\s()]*?(?=(?::\d+){0,2}(?:[\s()]|$))/gi, "$1");
+function withoutQueries(text2) {
+  return text2.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s()?#]+)[?#][^\s()]*?(?=(?::\d+){0,2}(?:[\s()]|$))/gi, "$1");
 }
 function isNoise(name, message) {
   return name === "AbortError" || /^ResizeObserver loop/.test(message);
@@ -5571,8 +5573,8 @@ function renderSyncSection(sync, now) {
   sec.style.marginBottom = "10px";
   const hint = sync.lastSyncedAt ? ui("synced", { time: relativeTime(now - sync.lastSyncedAt) }) : "\u2014";
   sec.appendChild(sectionLabel(ui("sync"), hint));
-  const row = document.createElement("div");
-  row.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:10px";
+  const row2 = document.createElement("div");
+  row2.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0;font-size:10px";
   const left = document.createElement("span");
   const dot = document.createElement("span");
   dot.textContent = "\u25CF ";
@@ -5583,18 +5585,18 @@ function renderSyncSection(sync, now) {
     offline: [ui("syncOffline"), "#f59e0b"],
     error: [ui("syncRetrying"), "#f59e0b"]
   };
-  const [text, color] = label[sync.state] ?? ["", "#fff"];
+  const [text2, color] = label[sync.state] ?? ["", "#fff"];
   dot.style.color = color;
   left.style.color = "#fff";
   left.appendChild(dot);
-  left.appendChild(document.createTextNode(text));
+  left.appendChild(document.createTextNode(text2));
   const right = document.createElement("span");
   right.style.cssText = "color:rgba(255,255,255,0.7);font-variant-numeric:tabular-nums";
   right.textContent = sync.pending > 0 ? ui("pending", { n: sync.pending }) : "";
   right.title = sync.error ?? "";
-  row.appendChild(left);
-  row.appendChild(right);
-  sec.appendChild(row);
+  row2.appendChild(left);
+  row2.appendChild(right);
+  sec.appendChild(row2);
   return sec;
 }
 function renderActiveSection(snap, now) {
@@ -5609,8 +5611,8 @@ function renderActiveSection(snap, now) {
     return sec;
   }
   for (const c of snap.active) {
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0";
+    const row2 = document.createElement("div");
+    row2.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0";
     const left = document.createElement("span");
     left.style.cssText = "color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px";
     left.textContent = c.model;
@@ -5619,9 +5621,9 @@ function renderActiveSection(snap, now) {
     const elapsed = ((now - c.startedAt) / 1e3).toFixed(1);
     const rate = c.tokensPerSec > 0 ? ` \xB7 ${Math.round(c.tokensPerSec)} tok/s` : "";
     right.textContent = `${elapsed}s${rate}`;
-    row.appendChild(left);
-    row.appendChild(right);
-    sec.appendChild(row);
+    row2.appendChild(left);
+    row2.appendChild(right);
+    sec.appendChild(row2);
   }
   return sec;
 }
@@ -5637,8 +5639,8 @@ function renderRecentSection(snap, now) {
     return sec;
   }
   for (const c of snap.recent.slice(0, 5)) {
-    const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0";
+    const row2 = document.createElement("div");
+    row2.style.cssText = "display:flex;justify-content:space-between;gap:8px;padding:3px 0";
     const left = document.createElement("span");
     left.style.cssText = "color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px";
     const bullet = document.createElement("span");
@@ -5652,17 +5654,17 @@ function renderRecentSection(snap, now) {
     const cost = c.costUSD !== void 0 ? ` \xB7 $${c.costUSD.toFixed(4)}` : "";
     const ago = ` \xB7 ${relativeTime(now - c.endedAt)}`;
     right.textContent = `${latency}${cost}${ago}`;
-    row.appendChild(left);
-    row.appendChild(right);
-    sec.appendChild(row);
+    row2.appendChild(left);
+    row2.appendChild(right);
+    sec.appendChild(row2);
   }
   return sec;
 }
 function renderSessionSection(s, now) {
   const sec = document.createElement("div");
   sec.appendChild(sectionLabel(ui("session"), relativeTime(now - s.startedAt)));
-  const row = document.createElement("div");
-  row.style.cssText = "display:flex;justify-content:space-between;gap:12px;color:rgba(255,255,255,0.85);font-size:10px";
+  const row2 = document.createElement("div");
+  row2.style.cssText = "display:flex;justify-content:space-between;gap:12px;color:rgba(255,255,255,0.85);font-size:10px";
   const calls = document.createElement("span");
   calls.textContent = s.totalCalls === 1 ? ui("call") : ui("calls", { n: s.totalCalls });
   const cost = document.createElement("span");
@@ -5670,10 +5672,10 @@ function renderSessionSection(s, now) {
   const errors = document.createElement("span");
   errors.textContent = s.errorCount === 1 ? ui("error") : ui("errors", { n: s.errorCount });
   if (s.errorCount > 0) errors.style.color = "#ef4444";
-  row.appendChild(calls);
-  row.appendChild(cost);
-  row.appendChild(errors);
-  sec.appendChild(row);
+  row2.appendChild(calls);
+  row2.appendChild(cost);
+  row2.appendChild(errors);
+  sec.appendChild(row2);
   return sec;
 }
 function sectionLabel(title, hint) {
@@ -5866,10 +5868,10 @@ var ServerService = class {
   }
   /** A response as a call's state, or the error it is. */
   async envelope(resp, call) {
-    const text = await resp.clone().text();
+    const text2 = await resp.clone().text();
     let body = {};
     try {
-      body = JSON.parse(text);
+      body = JSON.parse(text2);
     } catch {
     }
     if (typeof body.call === "string" && typeof body.status === "string" && body.code !== "call_lost") {
@@ -8987,10 +8989,10 @@ var SHEET = `
 }
 @keyframes __runapps_report_in__ { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 `;
-function el(tag, css, text) {
+function el(tag, css, text2) {
   const node = document.createElement(tag);
   if (css) node.style.cssText = css.join(";");
-  if (text !== void 0) node.textContent = text;
+  if (text2 !== void 0) node.textContent = text2;
   return node;
 }
 function browserLabel(ua) {
@@ -9202,15 +9204,15 @@ function openReportDialog(service, opts = {}) {
   also.appendChild(summary);
   const facts = el("div", ["margin-top:8px", "padding:8px 10px", "border-radius:8px", "background:rgba(255,255,255,0.05)", "display:flex;flex-direction:column;gap:6px", "max-height:180px;overflow-y:auto", "overflow-wrap:anywhere"]);
   const fact = (name, value) => {
-    const row = el("div", ["display:flex;gap:10px"]);
-    row.appendChild(el("span", ["flex:0 0 96px", "color:rgba(255,255,255,0.5)"], name));
-    if (typeof value === "string") row.appendChild(el("span", ["min-width:0", "color:rgba(255,255,255,0.9)"], value));
-    else row.appendChild(value);
-    facts.appendChild(row);
+    const row2 = el("div", ["display:flex;gap:10px"]);
+    row2.appendChild(el("span", ["flex:0 0 96px", "color:rgba(255,255,255,0.5)"], name));
+    if (typeof value === "string") row2.appendChild(el("span", ["min-width:0", "color:rgba(255,255,255,0.9)"], value));
+    else row2.appendChild(value);
+    facts.appendChild(row2);
   };
   const lines = (items, color) => {
     const box = el("div", ["min-width:0", "display:flex;flex-direction:column;gap:2px"]);
-    items.forEach((text, i) => box.appendChild(el("span", [`color:${color(i)}`], text)));
+    items.forEach((text2, i) => box.appendChild(el("span", [`color:${color(i)}`], text2)));
     return box;
   };
   fact(ui("sentVersion"), service.appVersion || "\u2014");
@@ -9249,8 +9251,8 @@ function openReportDialog(service, opts = {}) {
   let busy = false;
   let closed = false;
   const lastFocus = document.activeElement;
-  const say = (text, good = false) => {
-    status.textContent = text;
+  const say = (text2, good = false) => {
+    status.textContent = text2;
     status.style.color = good ? "#86efac" : "#fca5a5";
   };
   const setShot = (blob) => {
@@ -10037,17 +10039,17 @@ function validateLegacy(schema, req2) {
   if (!schema) return [];
   const errors = [];
   if (schema.inputs) {
-    for (const [name, field] of Object.entries(schema.inputs)) {
+    for (const [name, field2] of Object.entries(schema.inputs)) {
       const set = name in req2;
       const val = req2[name];
       if (set && !isEmpty2(val)) {
-        errors.push(...validateFieldValue(name, field, val));
-      } else if (set && field.min_items !== void 0) {
-        if (Array.isArray(val) && val.length < field.min_items) {
-          errors.push({ field: name, reason: `at least ${field.min_items} items` });
+        errors.push(...validateFieldValue(name, field2, val));
+      } else if (set && field2.min_items !== void 0) {
+        if (Array.isArray(val) && val.length < field2.min_items) {
+          errors.push({ field: name, reason: `at least ${field2.min_items} items` });
         }
       }
-      errors.push(...validatePresence(name, field, val, set));
+      errors.push(...validatePresence(name, field2, val, set));
     }
   }
   for (const c of schema.constraints ?? []) {
@@ -10055,48 +10057,48 @@ function validateLegacy(schema, req2) {
   }
   return errors;
 }
-function validateFieldValue(name, field, val) {
+function validateFieldValue(name, field2, val) {
   const errors = [];
-  if (!typeMatches(field.type, val)) {
+  if (!typeMatches(field2.type, val)) {
     errors.push({
       field: name,
-      reason: `expected type ${field.type}, got ${describeType(val)}`
+      reason: `expected type ${field2.type}, got ${describeType(val)}`
     });
     return errors;
   }
-  if (field.enum && field.enum.length > 0 && !inEnum(val, field.enum)) {
+  if (field2.enum && field2.enum.length > 0 && !inEnum(val, field2.enum)) {
     errors.push({
       field: name,
-      reason: `must be one of ${JSON.stringify(field.enum)}`
+      reason: `must be one of ${JSON.stringify(field2.enum)}`
     });
   }
-  if (field.type === "int" || field.type === "float") {
+  if (field2.type === "int" || field2.type === "float") {
     const n = numberValue(val);
     if (n !== null) {
-      if (field.min !== void 0 && n < field.min) {
-        errors.push({ field: name, reason: `must be >= ${field.min}` });
+      if (field2.min !== void 0 && n < field2.min) {
+        errors.push({ field: name, reason: `must be >= ${field2.min}` });
       }
-      if (field.max !== void 0 && n > field.max) {
-        errors.push({ field: name, reason: `must be <= ${field.max}` });
+      if (field2.max !== void 0 && n > field2.max) {
+        errors.push({ field: name, reason: `must be <= ${field2.max}` });
       }
     }
   }
   if (Array.isArray(val)) {
-    if (field.max_items !== void 0 && val.length > field.max_items) {
+    if (field2.max_items !== void 0 && val.length > field2.max_items) {
       errors.push({
         field: name,
-        reason: `at most ${field.max_items} items`
+        reason: `at most ${field2.max_items} items`
       });
     }
-    if (field.min_items !== void 0 && val.length < field.min_items) {
+    if (field2.min_items !== void 0 && val.length < field2.min_items) {
       errors.push({
         field: name,
-        reason: `at least ${field.min_items} items`
+        reason: `at least ${field2.min_items} items`
       });
     }
   }
-  if (field.fields) {
-    if (field.repeatable) {
+  if (field2.fields) {
+    if (field2.repeatable) {
       if (!Array.isArray(val)) {
         errors.push({
           field: name,
@@ -10111,7 +10113,7 @@ function validateFieldValue(name, field, val) {
             });
             return;
           }
-          errors.push(...validateObject(`${name}[${i}]`, field.fields, item));
+          errors.push(...validateObject(`${name}[${i}]`, field2.fields, item));
         });
       }
     } else {
@@ -10121,7 +10123,7 @@ function validateFieldValue(name, field, val) {
           reason: `expected object, got ${describeType(val)}`
         });
       } else {
-        errors.push(...validateObject(name, field.fields, val));
+        errors.push(...validateObject(name, field2.fields, val));
       }
     }
   }
@@ -10140,8 +10142,8 @@ function validateObject(pathPrefix, fields, obj) {
   }
   return errors;
 }
-function validatePresence(name, field, val, set) {
-  const presence = field.presence ?? "optional";
+function validatePresence(name, field2, val, set) {
+  const presence = field2.presence ?? "optional";
   if (presence === "required" && (!set || isEmpty2(val))) {
     return [{ field: name, reason: "required" }];
   }
@@ -10336,5 +10338,75 @@ function parsePixelDims(s) {
     }
   }
   return null;
+}
+
+// src/cost.ts
+var PIPS = 1e4;
+function field(model, name) {
+  if (model.input_schema) {
+    const p = model.input_schema.properties?.[name];
+    return p && typeof p === "object" ? p : void 0;
+  }
+  const inputs = model.options?.inputs;
+  const f = inputs?.[name];
+  return f && f.presence !== "forbidden" ? f : void 0;
+}
+var text = (v) => typeof v === "string" && v !== "" ? v : void 0;
+var positive = (v) => typeof v === "number" && v > 0 ? v : void 0;
+var choice = (model, params, name) => text(params[name]) ?? text(field(model, name)?.default);
+function row(table, key) {
+  if (!key) return void 0;
+  const k = key.toLowerCase();
+  return Object.entries(table).find(([r]) => r.toLowerCase() === k);
+}
+function dearest(table) {
+  return Object.entries(table).reduce((a, b) => b[1] > a[1] ? b : a);
+}
+var usd = (pips) => pips / PIPS;
+function rateOf(model, params, video) {
+  const table = model.fixed_cost_by_resolution;
+  if (!table || Object.keys(table).length === 0) return { pips: model.fixed_cost };
+  const hit = (r) => r ? { pips: r[1], rate: r[0] } : void 0;
+  if (!video) {
+    const quality = hit(row(table, choice(model, params, "quality")));
+    if (quality) return quality;
+  }
+  const resolution = choice(model, params, "resolution");
+  if (resolution) {
+    const audio = video && (params.generate_audio ?? params.audio) === true;
+    return (audio ? hit(row(table, `${resolution}+audio`)) : void 0) ?? hit(row(table, resolution)) ?? hit(dearest(table));
+  }
+  return hit(row(table, choice(model, params, "mode"))) ?? { pips: model.fixed_cost };
+}
+function estimateCost(model, params = {}) {
+  if (!model.fixed_price || !(model.fixed_cost > 0)) return null;
+  const video = model.capability === "video_generation";
+  const image = model.capability === "image_generation" || model.capability === "image_edit";
+  if (!video && !image) return null;
+  const { pips, rate } = rateOf(model, params, video);
+  let units;
+  if (video) {
+    const duration = positive(params.duration);
+    const frames = positive(params.frames);
+    units = duration ? Math.max(1, Math.trunc(duration)) : frames ? Math.ceil(frames / 24) : positive(field(model, "duration")?.default) ?? 5;
+  } else {
+    units = field(model, "n") ? Math.max(1, Math.trunc(positive(params.n) ?? 1)) : 1;
+  }
+  const unit_cost = usd(pips);
+  const each = video ? `${units} s` : `\xD7 ${units}`;
+  return {
+    total_cost: usd(pips * units),
+    unit_cost,
+    units,
+    unit: video ? "second" : "image",
+    ...rate !== void 0 && { rate },
+    note: rate ? `${rate} \xB7 ${each}` : each
+  };
+}
+function unitCostRange(model) {
+  if (!model.fixed_price) return null;
+  const rows = Object.values(model.fixed_cost_by_resolution ?? {});
+  if (rows.length === 0) return { min: usd(model.fixed_cost), max: usd(model.fixed_cost) };
+  return { min: usd(Math.min(...rows)), max: usd(Math.max(...rows)) };
 }
 //# sourceMappingURL=index.cjs.map
