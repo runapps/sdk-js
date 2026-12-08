@@ -839,6 +839,68 @@ test("a push cut short after one shard is seen whole, and finished by another de
   }
 });
 
+test("an old folded journal is deleted by the first device that reads it, journals read several at a time", async () => {
+  const base = new MemoryRemote();
+  const A = device(base, { options: { shards: 2 } });
+  const dbA = await A.openApp();
+  for (let k = 0; k < 8; k++) {
+    await A.write(dbA, "notes", (st) => {
+      for (let i = 0; i < 6; i++) st.put({ id: `n${k}-${i}`, k });
+    });
+    await A.engine.now();
+  }
+  assert.equal(base.journals().length, 8, "each push over two shards left a journal");
+  dbA.close();
+  A.dispose(); // closed before its own hour was up: it never deletes them
+
+  // Count the journal reads in flight at once.
+  let inFlight = 0;
+  let most = 0;
+  const get = base.getJSON.bind(base);
+  base.getJSON = async (path, ...rest) => {
+    if (!path.startsWith("db/@j/")) return get(path, ...rest);
+    most = Math.max(most, ++inFlight);
+    try {
+      await sleep(10);
+      return await get(path, ...rest);
+    } finally {
+      inFlight--;
+    }
+  };
+  const putsBefore = base.puts;
+  const B = device(base, { options: { shards: 2, journalKeepMs: 0, journalFoldAfterMs: 0 } });
+  try {
+    const dbB = await B.openApp();
+    assert.equal((await B.readAll(dbB, "notes")).length, 48);
+    await B.engine.now();
+    assert.equal(base.journals().length, 0, "deleted on the first read, not an hour after it");
+    assert.equal(base.puts, putsBefore, "seen as folded: no shard written again");
+    assert.ok(most > 1, `journals were read one at a time (${most})`);
+    dbB.close();
+  } finally {
+    B.dispose();
+  }
+
+  // Kept while young: a device in the middle of a pull may still need it.
+  const C = device(base, { options: { shards: 2 } });
+  const dbC = await C.openApp();
+  await C.write(dbC, "notes", (st) => {
+    for (let i = 0; i < 6; i++) st.put({ id: `c${i}` });
+  });
+  await C.engine.now();
+  dbC.close();
+  C.dispose();
+  const D = device(base, { options: { shards: 2 } });
+  try {
+    const dbD = await D.openApp();
+    await D.engine.now();
+    assert.equal(base.journals().length, 1, "a journal under an hour old stays");
+    dbD.close();
+  } finally {
+    D.dispose();
+  }
+});
+
 test("a journal is not folded by others while its writer may still be at it", async () => {
   const base = new MemoryRemote();
   const A = device(base, { options: { shards: 2 } });

@@ -3589,7 +3589,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.30.0";
+var SDK_VERSION = "0.30.1";
 
 // src/report.ts
 var KEEP = 20;
@@ -6811,17 +6811,36 @@ function mergeRecord(cur, inc, changed) {
   }
   return { k: inc.k, v: out, t: Math.max(cur.t, inc.t), f };
 }
+function sameRecord(a, b) {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.t !== b.t || !a.d !== !b.d || !sameJSON(a.k, b.k)) return false;
+  if (!isPlainRecord(a.v) || !isPlainRecord(b.v)) return sameJSON(a.v, b.v);
+  const names = Object.keys(a.v);
+  if (names.length !== Object.keys(b.v).length) return false;
+  for (const name of names) {
+    if (!(name in b.v) || !sameJSON(a.v[name], b.v[name])) return false;
+    if ((a.f?.[name] ?? a.t) !== (b.f?.[name] ?? b.t)) return false;
+  }
+  return true;
+}
 function mergeInto(shard, clearedAt, ops) {
+  let changed = false;
   if (clearedAt > shard.cleared) {
     shard.cleared = clearedAt;
+    changed = true;
     for (const kid of Object.keys(shard.r)) {
       if (shard.r[kid].t <= clearedAt) delete shard.r[kid];
     }
   }
-  for (const { kid, rec, changed } of ops) {
+  for (const { kid, rec, changed: fields } of ops) {
     if (rec.t <= shard.cleared) continue;
-    shard.r[kid] = mergeRecord(shard.r[kid], rec, changed);
+    const before = shard.r[kid];
+    const after = mergeRecord(before, rec, fields);
+    shard.r[kid] = after;
+    if (!sameRecord(before, after)) changed = true;
   }
+  return changed;
 }
 var TOMBSTONE_TTL_MS = 90 * 24 * 3600 * 1e3;
 var PUSH_CONCURRENCY = 6;
@@ -8147,17 +8166,21 @@ var SyncEngine = class {
       }
       const fresh = [...jList.keys()].filter((p) => !jv.has("jv:" + p) && !loaded.has(p));
       if (fresh.length === 0) break;
-      for (const p of fresh) {
-        let j = this.journalCache.get(p) ?? null;
-        if (!j) {
-          const r = await this.deps.remote.getJSON(p);
-          if (r.status !== "ok") continue;
-          j = toJournal(r.value);
-          if (!j) continue;
-          this.journalCache.set(p, j);
-        }
-        loaded.set(p, j);
-      }
+      await Promise.all(
+        fresh.map(
+          (p) => limit(async () => {
+            let j = this.journalCache.get(p) ?? null;
+            if (!j) {
+              const r = await this.deps.remote.getJSON(p);
+              if (r.status !== "ok") return;
+              j = toJournal(r.value);
+              if (!j) return;
+              this.journalCache.set(p, j);
+            }
+            loaded.set(p, j);
+          })
+        )
+      );
       const more = [];
       for (const j of loaded.values()) {
         for (const [store, part] of Object.entries(j.s)) {
@@ -8174,6 +8197,7 @@ var SyncEngine = class {
     }
     const jvNow = {};
     const toFold = [];
+    const stale = [];
     const sorted = [...loaded.entries()].sort((a, b) => a[1].t - b[1].t || (a[1].id < b[1].id ? -1 : 1));
     for (const [p, j] of sorted) {
       let changed = false;
@@ -8193,16 +8217,16 @@ var SyncEngine = class {
             changed = true;
             continue;
           }
-          const before = JSON.stringify(view);
-          mergeInto(view, part.c ?? 0, this.journalOps(part.o, n));
-          if (JSON.stringify(view) !== before) {
+          if (mergeInto(view, part.c ?? 0, this.journalOps(part.o, n))) {
             changed = true;
             seeds.delete(store + "\0" + n);
           }
         }
       }
-      if (!changed && complete) jvNow["jv:" + p] = Date.now();
-      else if (changed && this.clock.wall() - j.t > this.options.journalFoldAfterMs) toFold.push([p, j]);
+      if (!changed && complete) {
+        jvNow["jv:" + p] = Date.now();
+        if (this.clock.wall() - j.t > this.options.journalKeepMs) stale.push(p);
+      } else if (changed && this.clock.wall() - j.t > this.options.journalFoldAfterMs) toFold.push([p, j]);
     }
     if (views.size > 0) {
       check2();
@@ -8210,6 +8234,22 @@ var SyncEngine = class {
     }
     if (Object.keys(jvNow).length) await this.log.setMeta(jvNow);
     for (const [p, j] of toFold) await this.foldJournal(db, p, j, check2);
+    const removed = {};
+    await Promise.all(
+      stale.map(
+        (p) => limit(async () => {
+          check2();
+          try {
+            await this.deps.remote.remove(p);
+          } catch {
+            return;
+          }
+          removed["jv:" + p] = void 0;
+          this.journalCache.delete(p);
+        })
+      )
+    );
+    if (Object.keys(removed).length) await this.log.setMeta(removed);
     const keepMs = this.options.journalKeepMs;
     const drop = {};
     for (const [k, at] of jv) {

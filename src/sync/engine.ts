@@ -23,8 +23,9 @@
 // not seen folded into what it read: a push cut short after one shard
 // (page closed, network gone) is seen whole or not at all. A journal
 // left unfolded (its writer went away) is folded by whichever device
-// sees it after a while; journals are deleted an hour after they were
-// seen folded.
+// sees it after a while. A journal is deleted an hour after a device
+// saw it folded, or at once by a device that finds it folded and written
+// over an hour ago.
 //
 // Locally the engine owns a change log (log.ts) fed by the hook
 // (hook.ts); pushing turns pending ops into shard writes, pulling turns
@@ -225,17 +226,43 @@ interface Shard {
 }
 
 /** Fold a clear mark and ops into a shard, in place. */
-function mergeInto(shard: Shard, clearedAt: number, ops: ShardOp[]): void {
+/** Whether two records hold the same: value, deletion and each field's
+ *  write time. Not whether their JSON is the same: a merge spells out
+ *  per-field times a record written whole left implied, so a journal
+ *  merged into the shards it was already folded into looked changed —
+ *  never taken as folded, folded again by every new device. */
+function sameRecord(a: ShardRecord | undefined, b: ShardRecord | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  if (a.t !== b.t || !a.d !== !b.d || !sameJSON(a.k, b.k)) return false;
+  if (!isPlainRecord(a.v) || !isPlainRecord(b.v)) return sameJSON(a.v, b.v);
+  const names = Object.keys(a.v);
+  if (names.length !== Object.keys(b.v).length) return false;
+  for (const name of names) {
+    if (!(name in b.v) || !sameJSON(a.v[name], b.v[name])) return false;
+    if ((a.f?.[name] ?? a.t) !== (b.f?.[name] ?? b.t)) return false;
+  }
+  return true;
+}
+
+/** Merge ops into a shard; whether that changed what it holds. */
+function mergeInto(shard: Shard, clearedAt: number, ops: ShardOp[]): boolean {
+  let changed = false;
   if (clearedAt > shard.cleared) {
     shard.cleared = clearedAt;
+    changed = true;
     for (const kid of Object.keys(shard.r)) {
       if (shard.r[kid]!.t <= clearedAt) delete shard.r[kid];
     }
   }
-  for (const { kid, rec, changed } of ops) {
+  for (const { kid, rec, changed: fields } of ops) {
     if (rec.t <= shard.cleared) continue;
-    shard.r[kid] = mergeRecord(shard.r[kid], rec, changed);
+    const before = shard.r[kid];
+    const after = mergeRecord(before, rec, fields);
+    shard.r[kid] = after;
+    if (!sameRecord(before, after)) changed = true;
   }
+  return changed;
 }
 
 type JournalOp = [kid: string, rec: ShardRecord, changed?: string[]];
@@ -1846,17 +1873,22 @@ export class SyncEngine {
       }
       const fresh = [...jList.keys()].filter((p) => !jv.has("jv:" + p) && !loaded.has(p));
       if (fresh.length === 0) break;
-      for (const p of fresh) {
-        let j = this.journalCache.get(p) ?? null;
-        if (!j) {
-          const r = await this.deps.remote.getJSON(p);
-          if (r.status !== "ok") continue;
-          j = toJournal(r.value);
-          if (!j) continue;
-          this.journalCache.set(p, j);
-        }
-        loaded.set(p, j);
-      }
+      // Several at a time: a new device may find hundreds.
+      await Promise.all(
+        fresh.map((p) =>
+          limit(async () => {
+            let j = this.journalCache.get(p) ?? null;
+            if (!j) {
+              const r = await this.deps.remote.getJSON(p);
+              if (r.status !== "ok") return;
+              j = toJournal(r.value);
+              if (!j) return;
+              this.journalCache.set(p, j);
+            }
+            loaded.set(p, j);
+          }),
+        ),
+      );
       const more: Promise<void>[] = [];
       for (const j of loaded.values()) {
         for (const [store, part] of Object.entries(j.s)) {
@@ -1875,6 +1907,8 @@ export class SyncEngine {
     // 3. Merge the journals not yet folded into what was read.
     const jvNow: Record<string, unknown> = {};
     const toFold: [string, Journal][] = [];
+    /** Folded, and written longer ago than a journal is kept. */
+    const stale: string[] = [];
     const sorted = [...loaded.entries()].sort((a, b) => a[1].t - b[1].t || (a[1].id < b[1].id ? -1 : 1));
     for (const [p, j] of sorted) {
       let changed = false;
@@ -1896,16 +1930,16 @@ export class SyncEngine {
             changed = true;
             continue;
           }
-          const before = JSON.stringify(view);
-          mergeInto(view, part.c ?? 0, this.journalOps(part.o, n));
-          if (JSON.stringify(view) !== before) {
+          if (mergeInto(view, part.c ?? 0, this.journalOps(part.o, n))) {
             changed = true;
             seeds.delete(store + "\u0000" + n); // holds more than was applied
           }
         }
       }
-      if (!changed && complete) jvNow["jv:" + p] = Date.now();
-      else if (changed && this.clock.wall() - j.t > this.options.journalFoldAfterMs) toFold.push([p, j]);
+      if (!changed && complete) {
+        jvNow["jv:" + p] = Date.now();
+        if (this.clock.wall() - j.t > this.options.journalKeepMs) stale.push(p);
+      } else if (changed && this.clock.wall() - j.t > this.options.journalFoldAfterMs) toFold.push([p, j]);
     }
 
     // 4. Apply, in one transaction over the database's stores.
@@ -1917,6 +1951,29 @@ export class SyncEngine {
 
     // 5. Journals whose writer did not finish: finish for it.
     for (const [p, j] of toFold) await this.foldJournal(db, p, j, check);
+
+    // 6a. A journal written over an hour ago and found folded is deleted
+    // now, by whichever device reads it first. Waiting for a device to
+    // pull again an hour after seeing it (6) left the journals of a
+    // device that closed sooner in the cloud for good, and every new
+    // device downloaded each one (hundreds after a day of edits). One
+    // that cannot be deleted stays marked, for 6 to retry.
+    const removed: Record<string, unknown> = {};
+    await Promise.all(
+      stale.map((p) =>
+        limit(async () => {
+          check();
+          try {
+            await this.deps.remote.remove(p);
+          } catch {
+            return;
+          }
+          removed["jv:" + p] = undefined;
+          this.journalCache.delete(p);
+        }),
+      ),
+    );
+    if (Object.keys(removed).length) await this.log.setMeta(removed);
 
     // 6. Journals seen folded long enough ago are no longer needed.
     const keepMs = this.options.journalKeepMs;
