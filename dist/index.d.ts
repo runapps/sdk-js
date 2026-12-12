@@ -17,6 +17,7 @@ export { SyncEngine, FilesRemote, installIndexedDBHook, type SyncOptions, type S
 export type { SyncStateEvent, DbChangeEvent } from "./events.js";
 export { SharedService, type SharedFile, type SharedListOptions, type SharedListResult } from "./shared.js";
 export { ServerService, ServerFunctionError, type ServerCallOptions, type ServerRunningCall, type ServerLogLine, } from "./server.js";
+export { ServerRun, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunEvent, type ServerRunCreateOptions, type ServerRunSubscribeOptions, type ServerRunSubscription, } from "./server-runs.js";
 export { APIError } from "./errors.js";
 export type { Usage } from "./types.js";
 export type { ChatMessage, ContentPart, ChatTool, ChatResponseFormat, StreamOptions, ChatCompletionParams, ChatToolCall, ChatChoiceMessage, ChatChoice, ChatCompletion, ChatChunkDelta, ChatChunkChoice, ChatCompletionChunk, PromptRef, PromptInput, ReasoningEffort, } from "./chat.js";

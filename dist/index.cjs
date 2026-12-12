@@ -38,6 +38,7 @@ __export(src_exports, {
   SDKEvents: () => SDKEvents,
   SDK_VERSION: () => SDK_VERSION,
   ServerFunctionError: () => ServerFunctionError,
+  ServerRun: () => ServerRun,
   ServerService: () => ServerService,
   ServerTools: () => ServerTools,
   SharedService: () => SharedService,
@@ -3146,12 +3147,12 @@ var AppsService = class {
     const h = this.received(p);
     try {
       for (const fn of this.handlers) {
-        const answer = await fn(h);
-        if (answer === "later") {
+        const answer2 = await fn(h);
+        if (answer2 === "later") {
           lsSet(INBOX_PREFIX + id, JSON.stringify({ ...entry, deferred_at: Date.now() }));
           return;
         }
-        if (answer === "pass") return;
+        if (answer2 === "pass") return;
       }
       lsDel(INBOX_PREFIX + id);
     } catch (e) {
@@ -3589,7 +3590,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.30.1";
+var SDK_VERSION = "0.31.0";
 
 // src/report.ts
 var KEEP = 20;
@@ -5786,6 +5787,166 @@ var SharedService = class _SharedService {
   }
 };
 
+// src/server-runs.ts
+var WAIT_SECONDS = 50;
+var ServerRun = class {
+  constructor(transport, base, id) {
+    __publicField(this, "transport", transport);
+    __publicField(this, "base", base);
+    __publicField(this, "id", id);
+  }
+  path(suffix = "") {
+    return `${this.base}/runs/${encodeURIComponent(this.id)}${suffix}`;
+  }
+  /** Where it stands now. */
+  async status(init) {
+    return answer(this.transport, await retrying(() => this.transport.fetchAuthed(this.path(), signalOf(init)), init?.signal));
+  }
+  /** Follow its events: those that have happened, then each as it comes. */
+  subscribe(opts = {}) {
+    let cursor = opts.cursor ?? "";
+    let ended = false, closed = false;
+    const queue = [];
+    const stop = new AbortController();
+    opts.signal?.addEventListener("abort", () => stop.abort(opts.signal?.reason), { once: true });
+    const keep = typeof opts.filter === "function" ? opts.filter : opts.filter ? /* @__PURE__ */ ((list) => (e) => list.includes(e.type))(opts.filter) : () => true;
+    const fetchMore = async () => {
+      const q = `?cursor=${encodeURIComponent(cursor)}&wait=${WAIT_SECONDS}`;
+      const r = await answer(
+        this.transport,
+        await retrying(() => this.transport.fetchAuthed(this.path("/events" + q), { signal: stop.signal }), stop.signal)
+      );
+      for (const e of r.events) {
+        const ev = { instanceId: this.id, ...e };
+        if (keep(ev)) queue.push(ev);
+      }
+      cursor = r.cursor;
+      ended = r.done;
+    };
+    const sub = {
+      get cursor() {
+        return cursor;
+      },
+      close() {
+        closed = true;
+        stop.abort();
+      },
+      async next() {
+        for (; ; ) {
+          if (queue.length) return { done: false, value: queue.shift() };
+          if (ended || closed || stop.signal.aborted) return { done: true, value: void 0 };
+          try {
+            await fetchMore();
+          } catch (e) {
+            if (closed || stop.signal.aborted) return { done: true, value: void 0 };
+            throw e;
+          }
+        }
+      },
+      [Symbol.asyncIterator]() {
+        return { next: () => sub.next(), return: async () => {
+          sub.close();
+          return { done: true, value: void 0 };
+        } };
+      }
+    };
+    return sub;
+  }
+  /** Give a waiting `step.waitForEvent` its event. An event no wait has
+   *  asked for yet is kept for the first that does (up to 20, 64 KB each). */
+  async sendEvent(event) {
+    return this.act("/events", { type: event.type, payload: event.payload ?? null });
+  }
+  /** Let a paused run go on: after a top-up, or with a higher `maxCost`
+   *  (up to the app's limit) when its spending limit stopped it. */
+  async resume(opts = {}) {
+    return this.act("/resume", opts.maxCost !== void 0 ? { maxCost: opts.maxCost } : {});
+  }
+  /** Run a failed run's failed step again; what came before it is kept,
+   *  not redone and not paid for again. Only while `retryable`. */
+  async retry() {
+    return this.act("/retry", {});
+  }
+  /** End it. What it spent stays spent; what it wrote stays written. */
+  async terminate() {
+    return this.act("/terminate", {});
+  }
+  /** End it if need be and forget it: `get` and `list` no longer find it. */
+  async delete() {
+    await answer(this.transport, await retrying(() => this.transport.fetchAuthed(this.path(), { method: "DELETE" }), void 0, true));
+  }
+  async act(suffix, body) {
+    const r = await retrying(
+      () => this.transport.fetchAuthed(this.path(suffix), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      void 0,
+      true
+    );
+    return answer(this.transport, r);
+  }
+};
+var ServerRuns = class {
+  constructor(transport, base) {
+    __publicField(this, "transport", transport);
+    __publicField(this, "base", base);
+  }
+  async create(name, opts = {}) {
+    const body = JSON.stringify({
+      fn: name,
+      ...opts.id !== void 0 ? { id: opts.id } : {},
+      ...opts.params !== void 0 ? { params: opts.params } : {},
+      ...opts.maxCost !== void 0 ? { maxCost: opts.maxCost } : {}
+    });
+    const start = () => this.transport.fetchAuthed(`${this.base()}/runs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      ...signalOf(opts)
+    });
+    const r = await answer(this.transport, await retrying(start, opts.signal, opts.id === void 0));
+    return new ServerRun(this.transport, this.base(), r.id);
+  }
+  /** A run by its id. Throws `APIError` (`no_run`, 404) when there is none. */
+  async get(id, init) {
+    const run = new ServerRun(this.transport, this.base(), id);
+    await run.status(init);
+    return run;
+  }
+  /** This user's runs in this app, newest first: going, and ended ones for
+   *  30 days unless deleted. Without `steps`, `output` or `logs`. */
+  async list(init) {
+    const r = await answer(this.transport, await retrying(() => this.transport.fetchAuthed(`${this.base()}/runs`, signalOf(init)), init?.signal));
+    return r.runs ?? [];
+  }
+};
+function signalOf(init) {
+  return init?.signal ? { signal: init.signal } : {};
+}
+async function answer(transport, resp) {
+  if (!resp.ok) throw await transport.errorOf(resp);
+  return await resp.json();
+}
+async function retrying(run, signal, offlineOnly = false) {
+  const delays = [1e3, 2e3, 4e3, 8e3, 15e3, 15e3, 15e3];
+  for (let i = 0; ; i++) {
+    try {
+      const r = await run();
+      const away = offlineOnly ? r.status === 503 : r.status === 502 || r.status === 503 || r.status === 504;
+      if (!away || i >= delays.length) return r;
+      const t = await r.clone().text();
+      if (/"code"\s*:/.test(t)) return r;
+    } catch (e) {
+      if (offlineOnly || signal?.aborted || e instanceof Error && e.name === "AbortError" || e instanceof APIError || i >= delays.length) throw e;
+    }
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(resolve, delays[i]);
+      signal?.addEventListener("abort", () => {
+        clearTimeout(t);
+        reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+      }, { once: true });
+    });
+  }
+}
+
 // src/server.ts
 var ServerFunctionError = class extends Error {
   constructor(code, message, extra = {}) {
@@ -5809,11 +5970,29 @@ var ServerFunctionError = class extends Error {
     if (extra.stack !== void 0) this.remoteStack = extra.stack;
   }
 };
-var WAIT_SECONDS = 50;
+var WAIT_SECONDS2 = 50;
 var ServerService = class {
   constructor(transport, project) {
     __publicField(this, "transport", transport);
     __publicField(this, "project", project);
+    __publicField(this, "runs");
+    this.runs = new ServerRuns(transport, () => this.base());
+  }
+  /**
+   * Start a run of a durable function (declared `"durable": true`) and
+   * return it at once. With an `id`, a run of that id still going is
+   * answered instead of a second one being started.
+   */
+  create(name, opts) {
+    return this.runs.create(name, opts);
+  }
+  /** A run by its id: after a reload, on another device. */
+  get(id, init) {
+    return this.runs.get(id, init);
+  }
+  /** This user's runs in this app, going and recently ended. */
+  list(init) {
+    return this.runs.list(init);
   }
   base() {
     return this.project ? `/v1/p/${encodeURIComponent(this.project)}/fn` : "/v1/fn";
@@ -5825,7 +6004,7 @@ var ServerService = class {
    * not be started (not signed in, no such function, the platform busy).
    */
   async call(name, data, opts = {}) {
-    const start = () => this.transport.fetchAuthed(`${this.base()}/run/${name.split("/").map(encodeURIComponent).join("/")}?wait=${WAIT_SECONDS}`, {
+    const start = () => this.transport.fetchAuthed(`${this.base()}/run/${name.split("/").map(encodeURIComponent).join("/")}?wait=${WAIT_SECONDS2}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ data: data === void 0 ? null : data, ...opts.key ? { key: opts.key } : {} }),
@@ -5845,7 +6024,7 @@ var ServerService = class {
       const id = env.call, n = env.progress_n;
       env = await this.envelope(
         await retrying(
-          () => this.transport.fetchAuthed(`${this.base()}/calls/${encodeURIComponent(id)}?wait=${WAIT_SECONDS}&progress_n=${n}`, opts.signal ? { signal: opts.signal } : {}),
+          () => this.transport.fetchAuthed(`${this.base()}/calls/${encodeURIComponent(id)}?wait=${WAIT_SECONDS2}&progress_n=${n}`, opts.signal ? { signal: opts.signal } : {}),
           opts.signal
         ),
         id
@@ -5924,26 +6103,6 @@ var ServerService = class {
     return fetch(this.url(path), { ...rest, headers: h });
   }
 };
-async function retrying(run, signal) {
-  const delays = [1e3, 2e3, 4e3, 8e3, 15e3, 15e3, 15e3];
-  for (let i = 0; ; i++) {
-    try {
-      const r = await run();
-      if (r.status !== 502 && r.status !== 503 && r.status !== 504 || i >= delays.length) return r;
-      const t = await r.clone().text();
-      if (/"code"\s*:/.test(t)) return r;
-    } catch (e) {
-      if (signal?.aborted || e instanceof Error && e.name === "AbortError" || e instanceof APIError || i >= delays.length) throw e;
-    }
-    await new Promise((resolve, reject) => {
-      const t = setTimeout(resolve, delays[i]);
-      signal?.addEventListener("abort", () => {
-        clearTimeout(t);
-        reject(signal.reason ?? new DOMException("aborted", "AbortError"));
-      }, { once: true });
-    });
-  }
-}
 
 // src/tools.ts
 var MEMORY_TTL_MS = 10 * 6e4;
@@ -9458,7 +9617,8 @@ var RunApps = class {
      *  outside the bundle, readable with no token. */
     __publicField(this, "shared");
     /** Server functions: the app's code under `.private/server/`, run by the
-     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`. */
+     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`;
+     *  durable runs: `create(name, opts)`, `get(id)`, `list()`. */
     __publicField(this, "server");
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     __publicField(this, "tools");

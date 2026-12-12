@@ -1,5 +1,5 @@
-import { APIError } from "./errors.js";
 import type { Transport } from "./transport.js";
+import { ServerRun, ServerRuns, retrying, type ServerRunCreateOptions, type ServerRunState } from "./server-runs.js";
 
 /**
  * Server functions: code the app's creator keeps under `.private/server/`
@@ -22,6 +22,10 @@ import type { Transport } from "./transport.js";
  * Routes the bundle declares on the app's own address are ordinary URLs;
  * `client.server.fetch("/api/export?id=1")` requests one with the user's
  * token when there is one.
+ *
+ * A function declared `"durable": true` is started as a run that outlives
+ * the page and is followed from anywhere: `create`, `get`, `list` (see
+ * server-runs.ts).
  */
 
 /** A call that ended with an error: the function threw, hit a limit, was
@@ -93,10 +97,33 @@ interface Envelope {
 const WAIT_SECONDS = 50;
 
 export class ServerService {
+  private readonly runs: ServerRuns;
+
   constructor(
     private readonly transport: Transport,
     private readonly project?: string,
-  ) {}
+  ) {
+    this.runs = new ServerRuns(transport, () => this.base());
+  }
+
+  /**
+   * Start a run of a durable function (declared `"durable": true`) and
+   * return it at once. With an `id`, a run of that id still going is
+   * answered instead of a second one being started.
+   */
+  create(name: string, opts?: ServerRunCreateOptions): Promise<ServerRun> {
+    return this.runs.create(name, opts);
+  }
+
+  /** A run by its id: after a reload, on another device. */
+  get(id: string, init?: { signal?: AbortSignal }): Promise<ServerRun> {
+    return this.runs.get(id, init);
+  }
+
+  /** This user's runs in this app, going and recently ended. */
+  list(init?: { signal?: AbortSignal }): Promise<ServerRunState[]> {
+    return this.runs.list(init);
+  }
 
   private base(): string {
     return this.project ? `/v1/p/${encodeURIComponent(this.project)}/fn` : "/v1/fn";
@@ -204,26 +231,5 @@ export class ServerService {
     const token = auth ? await this.transport.bearerToken() : this.transport.heldToken();
     if (token && !h.has("Authorization")) h.set("Authorization", `Bearer ${token}`);
     return fetch(this.url(path), { ...rest, headers: h });
-  }
-}
-
-/** Run a request again while the network or the server is briefly away
- *  (a deploy): up to about a minute. */
-async function retrying(run: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
-  const delays = [1000, 2000, 4000, 8000, 15000, 15000, 15000];
-  for (let i = 0; ; i++) {
-    try {
-      const r = await run();
-      if ((r.status !== 502 && r.status !== 503 && r.status !== 504) || i >= delays.length) return r;
-      // A 503 that says why (the feature is off, the platform is busy) is an answer.
-      const t = await r.clone().text();
-      if (/"code"\s*:/.test(t)) return r;
-    } catch (e) {
-      if (signal?.aborted || (e instanceof Error && e.name === "AbortError") || e instanceof APIError || i >= delays.length) throw e;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const t = setTimeout(resolve, delays[i]);
-      signal?.addEventListener("abort", () => { clearTimeout(t); reject(signal.reason ?? new DOMException("aborted", "AbortError")); }, { once: true });
-    });
   }
 }

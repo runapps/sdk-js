@@ -97,6 +97,16 @@ export {
   type ServerRunningCall,
   type ServerLogLine,
 } from "./server.js";
+export {
+  ServerRun,
+  type ServerRunState,
+  type ServerRunStatusName,
+  type ServerRunStep,
+  type ServerRunEvent,
+  type ServerRunCreateOptions,
+  type ServerRunSubscribeOptions,
+  type ServerRunSubscription,
+} from "./server-runs.js";
 export { APIError } from "./errors.js";
 export type { Usage } from "./types.js";
 

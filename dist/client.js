@@ -64,7 +64,8 @@ export class RunApps {
      *  outside the bundle, readable with no token. */
     shared;
     /** Server functions: the app's code under `.private/server/`, run by the
-     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`. */
+     *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`;
+     *  durable runs: `create(name, opts)`, `get(id)`, `list()`. */
     server;
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     tools;

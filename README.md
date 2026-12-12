@@ -710,6 +710,86 @@ Running a function is free; only what it uses is charged (models, platform tools
 
 **Trying it.** Server code runs from the uploaded bundle, so to try a change, upload the zip again; a draft or private app is enough. Your local dev page can call it (`new RunApps({ project: "<slug>" })`), and a personal key works too: `POST /v1/p/<slug>/fn/run/<name>` with `{"data": …}`, or a route with `curl -H "Authorization: Bearer rk_…" https://<slug>.runapps.dev/api/…`. The publish page lists what the bundle declares, what was left out and why, and the recent calls with their logs. An agent's `check_bundle` reports the same and also loads every handler file, so a syntax error or a missing import shows before a user meets it.
 
+#### Durable runs
+
+A call lives for two hours and ends if the platform restarts its function runner. Work that must not be lost, that waits for the user, or that takes days is a **durable run**: declare the function `durable`, and every result it receives is written down as it arrives. After a restart the run goes on where it stood; nothing it already did is done or paid for again.
+
+```json
+{ "server": { "functions": [{ "name": "render", "durable": true, "max_cost": 30, "max_time": "3 days" }] } }
+```
+
+`max_time` is how long a run may take, waiting included (a day by default, a week at most); `max_cost` caps what one run may spend (up to $50). Durable runs are switched on for the platform separately from server functions; while they are off, starting one answers 503 `durable_disabled`.
+
+**In the function**, `ctx.step` names the parts of the work:
+
+```js
+// .private/server/render.js
+export default async function (req, ctx) {
+  const { client, step } = ctx;
+
+  const shots = await step.do("plan the shots", { retries: { limit: 2, delay: "10 seconds" } }, async () => {
+    const r = await client.chat.create({ prompt: { id: "plan", vars: { chapter: req.body.chapter } } });
+    return JSON.parse(r.choices[0].message.content).shots;   // a reply that does not parse throws: asked again
+  });
+
+  ctx.progress({ need: "approve", shots });                   // what the page shows the user
+  const ok = await step.waitForEvent("approve the shots", { type: "approve", timeout: "3 days" });
+
+  const clips = [];
+  for (const [i, s] of ok.payload.shots.entries()) {
+    clips.push(await step.do(`shot ${i + 1}`, async () => {
+      const done = await client.video.wait((await client.video.generate("Seedance 2.5", { prompt: s.prompt })).id);
+      if (done.status !== "succeeded") throw new Error(done.error?.message || "the shot failed");
+      return client.files.putFromURL(`out/${req.body.id}/${i}.mp4`, done.video_url);
+    }));
+  }
+  await step.sleep("let the user look", "1 hour");
+  return { clips };
+}
+```
+
+| `ctx.step` | |
+|---|---|
+| `do(name, [config], callback)` | One step. It is tried again when the callback throws, as `config.retries` says: `{ limit, delay, backoff }` (`backoff`: `"constant"`, `"linear"` or `"exponential"`, the default); `config.timeout` ends an attempt with `StepTimeoutError`. A step tried again makes its requests again, and they are paid for again. Throw `NonRetryableError` (a global) to fail it at once. Returns the callback's value (JSON, at most 256 KB). |
+| `sleep(name, duration)`, `sleepUntil(name, time)` | Wait. A duration is milliseconds or text: `"30 seconds"`, `"6 hours"`, `"3 days"`. |
+| `waitForEvent(name, { type, timeout })` | Wait for the page to send an event of that `type`; returns `{ type, payload, timestamp }`. An event sent before the wait began is kept for it. `timeout` defaults to 24 hours and then throws `WaitTimeoutError`; give a user who may be away longer. |
+
+Code outside `step.do` works as in any call, and its requests are kept too; steps are what the page sees, and what can be retried. The rules of [how it runs](#server-functions) still hold: take the same path every time. The platform also checks it: a run that makes a different request than it made before ends with the code `nondeterminism`, naming the request.
+
+A platform request that fails with 502, 503, 504 or 429 is asked again three times before the function sees it. When the user's balance runs out, or the run reaches its spending limit, it **pauses** instead of failing: nothing is lost, and it goes on with `resume()` (for up to 3 days).
+
+**From the page:**
+
+```ts
+const run = await client.server.create("render", {
+  id: "render:" + projectId,              // optional; while this id runs, create answers it instead of starting another
+  params: { id: projectId, chapter },     // the function's req.body
+  maxCost: 10,                            // optional: this run may spend at most $10
+});
+
+for await (const ev of run.subscribe()) {   // every event so far, then each as it happens; ends with the run
+  if (ev.type === "progress") show(ev.data);
+  if (ev.type === "wait_started" && ev.eventType === "approve") askToApprove();
+  if (ev.type === "workflow_paused") askToTopUp(ev.data.message);
+}
+const { status, output, error } = await run.status();
+
+await run.sendEvent({ type: "approve", payload: { shots } });   // answers waitForEvent
+await run.resume();          // after a pause; { maxCost } raises its limit (up to the app's)
+await run.retry();           // after it failed: the failed step again, the rest kept
+await run.terminate();       // end it
+await run.delete();          // end it if need be, and forget it
+
+const again = await client.server.get("render:" + projectId);  // after a reload, on another device
+const runs = await client.server.list();                       // this user's runs in this app
+```
+
+`status()` answers `status` (`running`, `waiting` — sleeping or waiting for an event —, `paused`, `complete`, `errored`, `terminated`), `steps`, `progress`, `cost`, `maxCost`, `waiting` (`[{ step, type, until }]`), `paused` (`{ reason, message, until }`), `retryable`, and at the end `output` or `error`. Events: `workflow_started`, `workflow_paused`, `workflow_completed`, `workflow_errored`, `workflow_terminated`, `step_started`/`_completed`/`_errored`, `attempt_started`/`_completed`/`_errored`, `sleep_started`/`_completed`, `wait_started`/`_completed`/`_timed_out` and `progress`. Keep a subscription's `cursor` to go on from there later (`run.subscribe({ cursor })`); `filter` takes a list of types. A subscription waits with long requests, so an idle one asks about once a minute, and it rides out the platform restarting.
+
+Only the user who started a run sees it and can act on it. When a run waits for that user (an event or a pause) and they are not on the page, the app's icon on their RunApps home page shows a count, and after a day of waiting they get one email. Ended runs are listed for 30 days; a failed one can be retried for 3 days, while its `max_time` lasts. A run goes away with the user's copy of the app and with the account. `client.server.call` on a durable function starts a run and waits for its result, like any call.
+
+Without the SDK, the same is `POST /v1/fn/runs` `{fn, id, params, maxCost}`, `GET /v1/fn/runs[/<id>]`, `GET /v1/fn/runs/<id>/events?cursor=&wait=50` (`{events, cursor, done}`), `POST /v1/fn/runs/<id>/events|resume|retry|terminate` and `DELETE /v1/fn/runs/<id>`, with the user's app token (`/v1/p/<slug>/fn/…` with a personal key).
+
 ## Sync
 
 RunApps Sync keeps the data an app stores in IndexedDB on every device the user signs in on, with no code for it. The SDK observes the databases the app opens, pushes committed writes a few seconds later, pulls other devices' changes whenever the page is opened, focused or comes back online, and shows the state on the badge. It is **on by default** in an app on RunApps (browser sign-in mode) and off for personal keys and Node.
@@ -1110,7 +1190,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.tools` | `list`, `definitions`, `call`, `runCalls` |
 | `client.web` | `search`, `fetch` |
 | `client.shared` | `list`, `get`, `text`, `json`, `url`, `copy`, `canPublish`, `put`, `remove`, `of` |
-| `client.server` | `call` (options `key`, `onProgress`, `onLogs`), `running`, `cancel`, `fetch`, `url` |
+| `client.server` | `call` (options `key`, `onProgress`, `onLogs`), `running`, `cancel`, `fetch`, `url`; durable runs: `create`, `get`, `list`, and on a run `status`, `subscribe`, `sendEvent`, `resume`, `retry`, `terminate`, `delete` |
 | `client.apps` | `receivers`, `send`, `onReceive` (→ `importTo`, `blob`, `fromApp`; option `confirm`), `waiting`, `dismiss`, `sendButton`, `offer`, `watchDownloads` |
 
 Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.auth`.

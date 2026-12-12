@@ -1,4 +1,5 @@
 import type { Transport } from "./transport.js";
+import { ServerRun, type ServerRunCreateOptions, type ServerRunState } from "./server-runs.js";
 /**
  * Server functions: code the app's creator keeps under `.private/server/`
  * in the bundle, run by the platform and never sent to a page.
@@ -20,6 +21,10 @@ import type { Transport } from "./transport.js";
  * Routes the bundle declares on the app's own address are ordinary URLs;
  * `client.server.fetch("/api/export?id=1")` requests one with the user's
  * token when there is one.
+ *
+ * A function declared `"durable": true` is started as a run that outlives
+ * the page and is followed from anywhere: `create`, `get`, `list` (see
+ * server-runs.ts).
  */
 /** A call that ended with an error: the function threw, hit a limit, was
  *  cancelled, or was lost when the function runner restarted. */
@@ -71,7 +76,22 @@ export interface ServerRunningCall {
 export declare class ServerService {
     private readonly transport;
     private readonly project?;
+    private readonly runs;
     constructor(transport: Transport, project?: string | undefined);
+    /**
+     * Start a run of a durable function (declared `"durable": true`) and
+     * return it at once. With an `id`, a run of that id still going is
+     * answered instead of a second one being started.
+     */
+    create(name: string, opts?: ServerRunCreateOptions): Promise<ServerRun>;
+    /** A run by its id: after a reload, on another device. */
+    get(id: string, init?: {
+        signal?: AbortSignal;
+    }): Promise<ServerRun>;
+    /** This user's runs in this app, going and recently ended. */
+    list(init?: {
+        signal?: AbortSignal;
+    }): Promise<ServerRunState[]>;
     private base;
     /**
      * Call a function the bundle lists under `server.functions`, wait for it

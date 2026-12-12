@@ -27,6 +27,7 @@ export { AppsService, encodeHandoff, decodeHandoff, parseHandoffPayload, appSlug
 export { SyncEngine, FilesRemote, installIndexedDBHook, } from "./sync/index.js";
 export { SharedService } from "./shared.js";
 export { ServerService, ServerFunctionError, } from "./server.js";
+export { ServerRun, } from "./server-runs.js";
 export { APIError } from "./errors.js";
 export { userMessage, systemMessage, assistantMessage, toolResultMessage, userMessageParts, textPart, imagePart, videoPart, audioPart, } from "./chat.js";
 export { hasCapabilityTag, reasoningEffort, acceptsModality, supportsVoiceClone, supportsInstructText, defaultVoice, defaultModel, } from "./models.js";
