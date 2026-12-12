@@ -69,8 +69,18 @@ export class ServerRun {
     async sendEvent(event) {
         return this.act("/events", { type: event.type, payload: event.payload ?? null });
     }
-    /** Let a paused run go on: after a top-up, or with a higher `maxCost`
-     *  (up to the app's limit) when its spending limit stopped it. */
+    /** Pause it, as `instance.pause()` of Cloudflare Workflows: nothing is
+     *  interrupted — what it has in hand finishes (`waitingForPause`), a sleep
+     *  or a wait goes on counting — and it stands still before its next
+     *  request (`paused`, reason `user`) until `resume()`. It spends nothing
+     *  while paused, holds across restarts and may stay paused as long as the
+     *  run may last. */
+    async pause() {
+        return this.act("/pause", {});
+    }
+    /** Let a paused run go on: after `pause()`, after a top-up, or with a
+     *  higher `maxCost` (up to the app's limit) when its spending limit
+     *  stopped it. */
     async resume(opts = {}) {
         return this.act("/resume", opts.maxCost !== undefined ? { maxCost: opts.maxCost } : {});
     }

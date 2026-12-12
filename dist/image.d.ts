@@ -63,8 +63,12 @@ export interface ImageGenerateParams {
 /**
  * Single generated image. `url` carries the bytes via one of two
  * transport modes — `<img src={url}>` works for both:
- *   - "https://api.runapps.ai/v1/blobs/<id>" — async / hosted blob
- *   - "data:<mime>;base64,<payload>"        — sync / inline
+ *   - "https://files.runapps.ai/g/<…>"   — hosted: kept near the user
+ *     for a day, readable by anyone (`<img src>`, fetch, a model's input)
+ *   - "data:<mime>;base64,<payload>"     — inline
+ *
+ * To keep a hosted result, `client.files.putFromURL(path, url)`: the
+ * platform copies it on the server, nothing passes through the page.
  *
  * `decodeMediaUrl(url)` resolves either shape into `Uint8Array` +
  * mime type when raw bytes are wanted (file save, post-process).
@@ -75,9 +79,10 @@ export interface ImageGenerateParams {
 export interface ImageResult {
     url: string;
     /**
-     * Unix seconds when a hosted `url` (`…/v1/blobs/<id>`) stops working —
-     * such blobs last 30 minutes. Absent for `data:` URLs, which carry the
-     * bytes themselves.
+     * Unix seconds when a hosted `url` stops working — a day after the
+     * result (30 minutes for the gateway's own `…/v1/blobs/<id>` links, which
+     * the platform answers only when it could not keep the result). Absent
+     * for `data:` URLs, which carry the bytes themselves.
      */
     expires_at?: number;
     revised_prompt?: string;

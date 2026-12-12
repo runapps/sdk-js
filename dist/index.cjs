@@ -2249,7 +2249,12 @@ var VideoService = class {
       await sleep4(interval, opts.signal);
     }
   }
-  /** Download the raw video bytes for a completed task. */
+  /**
+   * Download the raw video bytes for a completed task — only when the page
+   * needs the bytes themselves (to edit or analyse them). To keep the
+   * video, `client.files.putFromURL(path, status.video_url)` instead: no
+   * download into the page and no upload back.
+   */
   async getContent(taskID, init) {
     return this.transport.getRaw(
       `/v1/videos/${encodeURIComponent(taskID)}/content`,
@@ -3590,7 +3595,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.31.0";
+var SDK_VERSION = "0.32.0";
 
 // src/report.ts
 var KEEP = 20;
@@ -5857,8 +5862,18 @@ var ServerRun = class {
   async sendEvent(event) {
     return this.act("/events", { type: event.type, payload: event.payload ?? null });
   }
-  /** Let a paused run go on: after a top-up, or with a higher `maxCost`
-   *  (up to the app's limit) when its spending limit stopped it. */
+  /** Pause it, as `instance.pause()` of Cloudflare Workflows: nothing is
+   *  interrupted — what it has in hand finishes (`waitingForPause`), a sleep
+   *  or a wait goes on counting — and it stands still before its next
+   *  request (`paused`, reason `user`) until `resume()`. It spends nothing
+   *  while paused, holds across restarts and may stay paused as long as the
+   *  run may last. */
+  async pause() {
+    return this.act("/pause", {});
+  }
+  /** Let a paused run go on: after `pause()`, after a top-up, or with a
+   *  higher `maxCost` (up to the app's limit) when its spending limit
+   *  stopped it. */
   async resume(opts = {}) {
     return this.act("/resume", opts.maxCost !== void 0 ? { maxCost: opts.maxCost } : {});
   }

@@ -104,11 +104,18 @@ export interface VideoStatus {
      * `created_at`) rather than a bar stuck at 0%.
      */
     progress: number;
+    /**
+     * The finished video: a `https://files.runapps.ai/g/…` link, kept near
+     * the user for a day and readable by anyone (`<video src>`, fetch, a
+     * model's input). To keep it, `client.files.putFromURL(path, video_url)`
+     * — the platform copies it on the server, nothing passes through the
+     * page.
+     */
     video_url?: string;
     /**
-     * Unix seconds when the video stops being available: the gateway keeps
-     * a finished video for 2 hours. To keep it, save it before then —
-     * `getContent(id)` then `client.files.put(path, data, { contentType })`.
+     * Unix seconds when `video_url` (and `getContent`) stop working: a day
+     * after the video finished (2 hours when the platform answered the
+     * gateway's own link, having failed to keep it). Save it before then.
      * Absent when `video_url` lasts (the playground's copy in your storage)
      * or is the provider's own URL, whose lifetime isn't known.
      */
@@ -173,7 +180,12 @@ export declare class VideoService {
      * and the task is still running, so call `wait()` again later.
      */
     wait(taskID: string, opts?: WaitOptions): Promise<VideoStatus>;
-    /** Download the raw video bytes for a completed task. */
+    /**
+     * Download the raw video bytes for a completed task — only when the page
+     * needs the bytes themselves (to edit or analyse them). To keep the
+     * video, `client.files.putFromURL(path, status.video_url)` instead: no
+     * download into the page and no upload back.
+     */
     getContent(taskID: string, init?: {
         signal?: AbortSignal;
     }): Promise<{

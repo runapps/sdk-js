@@ -45,7 +45,12 @@ export class VideoService {
             await sleep(interval, opts.signal);
         }
     }
-    /** Download the raw video bytes for a completed task. */
+    /**
+     * Download the raw video bytes for a completed task — only when the page
+     * needs the bytes themselves (to edit or analyse them). To keep the
+     * video, `client.files.putFromURL(path, status.video_url)` instead: no
+     * download into the page and no upload back.
+     */
     async getContent(taskID, init) {
         return this.transport.getRaw(`/v1/videos/${encodeURIComponent(taskID)}/content`, init);
     }
