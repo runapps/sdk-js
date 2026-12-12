@@ -974,7 +974,7 @@ const song = await client.audio.waitSpeech(localStorage.getItem("song-job"));
 const q = await client.video.quote("Seedance 2.5", { prompt: "a gentle ocean wave", duration: 15, resolution: "720p" });
 const task = await client.video.generate("MiniMax Hailuo 2.3", { prompt: "a gentle ocean wave", duration: 5 });
 const status = await client.video.wait(task.id, { pollIntervalMs: 5000 });
-if (status.status === "succeeded") await client.video.getContent(task.id);
+if (status.status === "succeeded") await client.files.putFromURL(`videos/${task.id}.mp4`, status.video_url);
 
 // Embeddings.
 const e = await client.embeddings.create("text-embedding-3-small", { input: ["alpha", "beta"] });
@@ -984,12 +984,18 @@ const e = await client.embeddings.create("text-embedding-3-small", { input: ["al
 
 `estimateCost(model, params)` gives the same call's price from the catalogue alone, at once and offline, in the same shape (`{ total_cost, note, unit_cost, units, unit, rate }`): the row of `fixed_cost_by_resolution` the gateway bills (`"<resolution>+audio"` while `generate_audio` is true, a quality's row for GPT Image, the dearest for a resolution the table lacks), the model's defaults for what the params leave out, seconds or `n` pictures. It leaves out what only the gateway knows (a fee per reference picture, a reference clip's seconds, a surcharge, platform and creator fees) and is null where the price depends on the result (tokens, speech). Show it while a `quote` is on its way, or to sum many calls; `unitCostRange(model)` is a picker's "$0.10–0.56 / s".
 
-A finished video is kept for 2 hours: `status.expires_at` (Unix seconds) is when `getContent` and `video_url` stop working. If the app needs the video later, save it before then:
+### Results: links, and how to keep them
+
+A picture, video or sound a model makes comes back as a link: an image's `data[0].url`, a video's `video_url`, an async speech job's `audio_url`. It is a `https://files.runapps.ai/g/…` address, kept in the storage nearest the user and readable by anyone with it — put it straight in `<img src>` / `<video src>`, `fetch` it, or pass it to the next model call. It works for a day: `expires_at` (Unix seconds) says until when. A small image may instead come inline as a `data:` URI (`decodeMediaUrl(url)` gives its bytes).
+
+To keep a result, copy it into the user's files with `putFromURL`. The platform copies it on the server; nothing is downloaded into the page or uploaded back, which for a video is the difference between a moment and a minute:
 
 ```ts
-const { data, contentType } = await client.video.getContent(task.id);
-const saved = await client.files.put(`videos/${task.id}.mp4`, data, { contentType }); // saved.url lasts
+const saved = await client.files.putFromURL(`videos/${task.id}.mp4`, status.video_url); // saved.url lasts
+const pic = await client.files.putFromURL(`images/${job.id}.png`, result.data[0].url);  // not for data: URIs: put() those
 ```
+
+`client.video.getContent(id)` (and `fetch(link)`) are for when the page needs the bytes themselves, to edit or analyse them; they read the same copy. If the platform could not keep a result, the link is the gateway's own and lasts less (2 hours for a video, 30 minutes for an image); `putFromURL` may then refuse it, and `getContent` + `files.put` is the way to save it.
 
 `VideoGenerateParams` covers keyframes (`first_frame_url`, `last_frame_url`), reference inputs, source video, image and audio drivers, `service_tier: "flex"`, and more. Every `*_url` accepts `https://` or a `data:` URI (`encodeImageUrl(bytes)`).
 
