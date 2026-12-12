@@ -531,7 +531,7 @@ Each handoff reaches one tab at a time, even when your app is open in several. `
 
 A frontend cannot keep a secret, cannot be called by another service, and stops when the tab closes. For those cases an app can ship its own server code: JavaScript files in the bundle that the platform runs and never serves. There is nothing to host. A function gets the same client as a page, can call any outside API, and can be reached in three ways: by name from your page, as a URL on your app's address, and on a schedule.
 
-Server functions are being opened to creators in stages. The **Server functions** section of your app's publish page says whether your app has them, and shows everything below for the bundle you uploaded.
+An administrator switches server functions on for each app; until then what the bundle declares is kept and does not run. The **Server functions** section of your app's publish page says whether your app has them, and shows everything below for the bundle you uploaded.
 
 **Declare them.** Put the code under `.private/server/` and list what it offers in `bundle.json` at the root of the zip:
 
