@@ -191,8 +191,11 @@ async function follow(cur) {
 let refreshTimer = 0;
 function refreshSoon(cur) { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => refresh(cur), 250); }
 async function refresh(cur) {
+  const was = cur.state?.status;
   try { cur.state = await cur.run.status(); } catch { return; }
-  if (cur === current) render(cur);
+  if (cur !== current) return;
+  render(cur);
+  if (was !== cur.state.status) loadList();
 }
 
 function pagesOf(s) {
