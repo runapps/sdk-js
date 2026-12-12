@@ -101,19 +101,21 @@ test("the runner restarting is waited through; a closed subscription ends", asyn
   assert.equal((await sub.next()).done, true);
 });
 
-test("actions: sendEvent, resume, retry, terminate, delete", async () => {
+test("actions: sendEvent, pause, resume, retry, terminate, delete", async () => {
   const calls = [];
   const c = client([
-    { body: state() }, { body: state() }, { body: state() }, { body: state({ status: "terminated" }) }, { body: { deleted: true } },
+    { body: state() }, { body: state({ status: "waitingForPause" }) }, { body: state() }, { body: state() }, { body: state({ status: "terminated" }) }, { body: { deleted: true } },
   ], calls);
   const run = new ServerRun(c["transport"], "/v1/fn", "r1");
   await run.sendEvent({ type: "approve", payload: { yes: true } });
+  assert.equal((await run.pause()).status, "waitingForPause");
   await run.resume({ maxCost: 3 });
   await run.retry();
   assert.equal((await run.terminate()).status, "terminated");
   await run.delete();
   assert.deepEqual(calls.map((x) => x.method + " " + x.url.replace("https://www.runapps.ai", "") + " " + JSON.stringify(x.body ?? null)), [
     'POST /v1/fn/runs/r1/events {"type":"approve","payload":{"yes":true}}',
+    "POST /v1/fn/runs/r1/pause {}",
     'POST /v1/fn/runs/r1/resume {"maxCost":3}',
     "POST /v1/fn/runs/r1/retry {}",
     "POST /v1/fn/runs/r1/terminate {}",

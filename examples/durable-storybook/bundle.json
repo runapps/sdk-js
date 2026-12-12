@@ -1,0 +1,7 @@
+{
+  "server": {
+    "functions": [
+      { "name": "story", "durable": true, "max_cost": 1, "max_time": "1 day" }
+    ]
+  }
+}

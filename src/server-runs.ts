@@ -16,12 +16,15 @@ import type { Transport } from "./transport.js";
  * platform: `client.server.get(id)` finds it again, `list()` lists them.
  * While it waits (`step.waitForEvent`) the page answers with `sendEvent`;
  * when the balance or its spending limit stops it, `resume()` lets it go
- * on; when it fails, `retry()` runs the failed step again.
+ * on; when it fails, `retry()` runs the failed step again. `pause()` and
+ * `resume()` stop and restart it on the user's word.
  */
 
 /** Where a run stands. `waiting`: in a sleep or waiting for an event;
- *  `paused`: stopped by the balance or its spending limit, see `paused`. */
-export type ServerRunStatusName = "running" | "waiting" | "paused" | "complete" | "errored" | "terminated";
+ *  `waitingForPause`: `pause()` was asked for and what the run has in hand
+ *  is finishing; `paused`: standing still — paused by its user, or stopped
+ *  by the balance or its spending limit, see `paused.reason`. */
+export type ServerRunStatusName = "running" | "waiting" | "waitingForPause" | "paused" | "complete" | "errored" | "terminated";
 
 export interface ServerRunStep {
   /** The step's number, in the order the function reached them. */
@@ -56,8 +59,9 @@ export interface ServerRunState {
   /** The last value the function passed to `ctx.progress()`. */
   progress?: unknown;
   steps?: ServerRunStep[];
-  /** Why it is paused (`insufficient_funds`, `cost_limit`) and until when
-   *  it can be resumed; past `until` the run fails. */
+  /** Why it is paused (`user` — `pause()` —, `insufficient_funds`,
+   *  `cost_limit`) and until when it can be resumed; past `until` the run
+   *  fails. */
   paused?: { reason: string; message: string; since: string; until: string; limit?: number };
   /** The events it waits for (`step.waitForEvent`). */
   waiting?: { step: string; type: string; since: string; until: string }[];
@@ -203,8 +207,19 @@ export class ServerRun {
     return this.act("/events", { type: event.type, payload: event.payload ?? null });
   }
 
-  /** Let a paused run go on: after a top-up, or with a higher `maxCost`
-   *  (up to the app's limit) when its spending limit stopped it. */
+  /** Pause it, as `instance.pause()` of Cloudflare Workflows: nothing is
+   *  interrupted — what it has in hand finishes (`waitingForPause`), a sleep
+   *  or a wait goes on counting — and it stands still before its next
+   *  request (`paused`, reason `user`) until `resume()`. It spends nothing
+   *  while paused, holds across restarts and may stay paused as long as the
+   *  run may last. */
+  async pause(): Promise<ServerRunState> {
+    return this.act("/pause", {});
+  }
+
+  /** Let a paused run go on: after `pause()`, after a top-up, or with a
+   *  higher `maxCost` (up to the app's limit) when its spending limit
+   *  stopped it. */
   async resume(opts: { maxCost?: number } = {}): Promise<ServerRunState> {
     return this.act("/resume", opts.maxCost !== undefined ? { maxCost: opts.maxCost } : {});
   }

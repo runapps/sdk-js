@@ -758,6 +758,8 @@ Code outside `step.do` works as in any call, and its requests are kept too; step
 
 A platform request that fails with 502, 503, 504 or 429 is asked again three times before the function sees it. When the user's balance runs out, or the run reaches its spending limit, it **pauses** instead of failing: nothing is lost, and it goes on with `resume()` (for up to 3 days).
 
+The user can pause a run too, with `pause()`, as in Cloudflare Workflows: nothing is interrupted — the request or step in hand finishes (status `waitingForPause`), a sleep or a wait goes on counting — and the run stands still before its next request (`paused`, reason `user`), spending nothing, until `resume()`. It stays paused across restarts, for as long as its `max_time` lasts; nobody is reminded of a pause the user chose.
+
 **From the page:**
 
 ```ts
@@ -775,6 +777,7 @@ for await (const ev of run.subscribe()) {   // every event so far, then each as 
 const { status, output, error } = await run.status();
 
 await run.sendEvent({ type: "approve", payload: { shots } });   // answers waitForEvent
+await run.pause();           // stop before its next request, until resume()
 await run.resume();          // after a pause; { maxCost } raises its limit (up to the app's)
 await run.retry();           // after it failed: the failed step again, the rest kept
 await run.terminate();       // end it
@@ -784,11 +787,38 @@ const again = await client.server.get("render:" + projectId);  // after a reload
 const runs = await client.server.list();                       // this user's runs in this app
 ```
 
-`status()` answers `status` (`running`, `waiting` — sleeping or waiting for an event —, `paused`, `complete`, `errored`, `terminated`), `steps`, `progress`, `cost`, `maxCost`, `waiting` (`[{ step, type, until }]`), `paused` (`{ reason, message, until }`), `retryable`, and at the end `output` or `error`. Events: `workflow_started`, `workflow_paused`, `workflow_completed`, `workflow_errored`, `workflow_terminated`, `step_started`/`_completed`/`_errored`, `attempt_started`/`_completed`/`_errored`, `sleep_started`/`_completed`, `wait_started`/`_completed`/`_timed_out` and `progress`. Keep a subscription's `cursor` to go on from there later (`run.subscribe({ cursor })`); `filter` takes a list of types. A subscription waits with long requests, so an idle one asks about once a minute, and it rides out the platform restarting.
+**A page that finds its run again.** Name the run after what it makes, keep the name where a reload finds it (the address, or your own files), and draw the page from `run.status()`, not from what one page happened to see:
+
+```ts
+const named = new URLSearchParams(location.search).get("run");
+const run = named
+  ? await client.server.get(named)                                   // after a reload, in another tab, on another device
+  : await client.server.create("story", { id: "book-" + Date.now(), params: { topic } });
+history.replaceState(null, "", "?run=" + encodeURIComponent(run.id));
+
+render(await run.status());
+for await (const ev of run.subscribe()) {     // everything since the start, then each event as it happens
+  log(ev);
+  render(await run.status());                 // in a real page, at most a few times a second
+}
+
+function render(s) {
+  // s.progress / s.output: what to draw. Then the one thing the user can do:
+  //   waiting with s.waiting[0].type      → the buttons that send that event
+  //   waitingForPause, or paused "user"   → resume()
+  //   paused "cost_limit"                 → resume({ maxCost: higher })
+  //   paused "insufficient_funds"         → top up, then resume()
+  //   errored and s.retryable             → retry()
+}
+```
+
+A whole app built this way: [`examples/durable-storybook`](examples/durable-storybook) — a narrated picture book (a model writes four pages, the user approves them, each page gets a picture and a narration kept in the user's files), with the run list, a reload in the middle, pause, resume, a raised limit, retry, terminate and delete.
+
+`status()` answers `status` (`running`, `waiting` — sleeping or waiting for an event —, `waitingForPause`, `paused`, `complete`, `errored`, `terminated`), `steps`, `progress`, `cost`, `maxCost`, `waiting` (`[{ step, type, until }]`), `paused` (`{ reason, message, until }`; reason `user`, `insufficient_funds` or `cost_limit`), `retryable`, and at the end `output` or `error`. Events: `workflow_started`, `workflow_paused`, `workflow_completed`, `workflow_errored`, `workflow_terminated`, `step_started`/`_completed`/`_errored`, `attempt_started`/`_completed`/`_errored`, `sleep_started`/`_completed`, `wait_started`/`_completed`/`_timed_out` and `progress`. Keep a subscription's `cursor` to go on from there later (`run.subscribe({ cursor })`); `filter` takes a list of types. A subscription waits with long requests, so an idle one asks about once a minute, and it rides out the platform restarting.
 
 Only the user who started a run sees it and can act on it. When a run waits for that user (an event or a pause) and they are not on the page, the app's icon on their RunApps home page shows a count, and after a day of waiting they get one email. Ended runs are listed for 30 days; a failed one can be retried for 3 days, while its `max_time` lasts. A run goes away with the user's copy of the app and with the account. `client.server.call` on a durable function starts a run and waits for its result, like any call.
 
-Without the SDK, the same is `POST /v1/fn/runs` `{fn, id, params, maxCost}`, `GET /v1/fn/runs[/<id>]`, `GET /v1/fn/runs/<id>/events?cursor=&wait=50` (`{events, cursor, done}`), `POST /v1/fn/runs/<id>/events|resume|retry|terminate` and `DELETE /v1/fn/runs/<id>`, with the user's app token (`/v1/p/<slug>/fn/…` with a personal key).
+Without the SDK, the same is `POST /v1/fn/runs` `{fn, id, params, maxCost}`, `GET /v1/fn/runs[/<id>]`, `GET /v1/fn/runs/<id>/events?cursor=&wait=50` (`{events, cursor, done}`), `POST /v1/fn/runs/<id>/events|pause|resume|retry|terminate` and `DELETE /v1/fn/runs/<id>`, with the user's app token (`/v1/p/<slug>/fn/…` with a personal key).
 
 ## Sync
 
@@ -1196,7 +1226,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.tools` | `list`, `definitions`, `call`, `runCalls` |
 | `client.web` | `search`, `fetch` |
 | `client.shared` | `list`, `get`, `text`, `json`, `url`, `copy`, `canPublish`, `put`, `remove`, `of` |
-| `client.server` | `call` (options `key`, `onProgress`, `onLogs`), `running`, `cancel`, `fetch`, `url`; durable runs: `create`, `get`, `list`, and on a run `status`, `subscribe`, `sendEvent`, `resume`, `retry`, `terminate`, `delete` |
+| `client.server` | `call` (options `key`, `onProgress`, `onLogs`), `running`, `cancel`, `fetch`, `url`; durable runs: `create`, `get`, `list`, and on a run `status`, `subscribe`, `sendEvent`, `pause`, `resume`, `retry`, `terminate`, `delete` |
 | `client.apps` | `receivers`, `send`, `onReceive` (→ `importTo`, `blob`, `fromApp`; option `confirm`), `waiting`, `dismiss`, `sendButton`, `offer`, `watchDownloads` |
 
 Browser sign-in: `client.signIn()`, `client.signOut()`, `client.user`, `client.auth`.
