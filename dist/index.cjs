@@ -1833,7 +1833,7 @@ var ModelsService = class {
   /**
    * The app's model slots (bundle.json `"models"`), each with the model it
    * uses now: the platform's choice for that place of this app, else the
-   * app's own default, else its tier's model, else the platform default.
+   * app's own default, else the platform default.
    * To use one, pass `model: "@<name>"` (any call that takes a model); to
    * let the user override it, show `model` preselected in a picker and
    * send what they picked instead. Like `list()` it needs no sign-in and
