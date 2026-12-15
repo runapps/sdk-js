@@ -1,3 +1,4 @@
+import { appSlugOf } from "./apps.js";
 import type { ReasoningEffort } from "./chat.js";
 import type { InputSchema } from "./input_schema.js";
 import type { Transport } from "./transport.js";
@@ -169,8 +170,33 @@ export const defaultModel = (models: Model[], capability?: string): Model | null
   return pool.find((m) => m.is_default) ?? null;
 };
 
+/**
+ * A place an app uses a model, declared under `"models"` in its
+ * bundle.json, with the model a call naming it runs on now. A call names
+ * the slot where a model's name goes: `model: "@architect"`.
+ */
+export interface ModelSlot {
+  /** The slot's name; `"@" + name` is what a call passes as `model`. */
+  name: string;
+  /** What kind of model fills it: "text", "image_generation", … */
+  capability: string;
+  /** The tier the app asked for: "pro", "fast"; absent for the platform default. */
+  tier?: string;
+  /** What the place is called: one text, or by language (`{ zh, en }`). */
+  label?: string | Record<string, string>;
+  description?: string;
+  /** The catalogue name of the model the slot uses now, for this caller. */
+  model: string;
+}
+
+/** `"@" + name`: what a call passes as `model` to use a slot's model. */
+export const slotModel = (name: string): string => "@" + name;
+
 export class ModelsService {
-  constructor(private readonly transport: Transport) {}
+  constructor(
+    private readonly transport: Transport,
+    private readonly project?: string,
+  ) {}
 
   /**
    * List models available on the gateway. Pass `{ capability: "..." }` to
@@ -190,6 +216,23 @@ export class ModelsService {
     // along, for the models open only to some users.
     const resp = await this.transport.getPublicJSON<{ data: Model[] }>(path, { ...init, withHeldToken: true });
     return resp.data;
+  }
+
+  /**
+   * The app's model slots (bundle.json `"models"`), each with the model it
+   * uses now: the platform's choice for that place of this app, else the
+   * app's own default, else its tier's model, else the platform default.
+   * To use one, pass `model: "@<name>"` (any call that takes a model); to
+   * let the user override it, show `model` preselected in a picker and
+   * send what they picked instead. Like `list()` it needs no sign-in and
+   * never starts one. Empty for an app that declares none.
+   */
+  async slots(init?: { signal?: AbortSignal }): Promise<ModelSlot[]> {
+    const fromHost = typeof location !== "undefined" ? appSlugOf(location.hostname) : "";
+    const app = fromHost || this.project || "";
+    const path = "/v1/models/slots" + (app ? `?app=${encodeURIComponent(app)}` : "");
+    const resp = await this.transport.getPublicJSON<{ slots: ModelSlot[] }>(path, { ...init, withHeldToken: true });
+    return resp.slots ?? [];
   }
 
   /**

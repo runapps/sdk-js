@@ -142,7 +142,7 @@ export {
 } from "./chat.js";
 
 // Models
-export type { Model, ModelListOptions, Tag } from "./models.js";
+export type { Model, ModelListOptions, ModelSlot, Tag } from "./models.js";
 export {
   hasCapabilityTag,
   reasoningEffort,
@@ -151,6 +151,7 @@ export {
   supportsInstructText,
   defaultVoice,
   defaultModel,
+  slotModel,
 } from "./models.js";
 
 // Model input schema (JSON Schema 2020-12): checks and media placement
@@ -277,6 +278,7 @@ export { encodeImageUrl, decodeMediaUrl } from "./media.js";
 export type {
   FileObject,
   FileListResult,
+  DeleteManyResult,
   PutOptions as FilePutOptions,
   SignOptions as FileSignOptions,
   ListOptions as FileListOptions,

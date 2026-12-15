@@ -25,6 +25,17 @@ export interface FileListResult {
   next_cursor?: string;
 }
 
+/** What `deleteMany` / `deleteDir` answer. */
+export interface DeleteManyResult {
+  /** Files deleted; 0 for a dry run. */
+  deleted: number;
+  /** Dry run only: how many files the same call would delete. */
+  matched?: number;
+  /** Dry run only: their size in bytes, all together. */
+  bytes?: number;
+  dry_run?: boolean;
+}
+
 export interface PutOptions {
   /** The MIME type to store; default the Blob's own, else the path extension's. */
   contentType?: string;
@@ -391,22 +402,55 @@ export class FilesService {
   /**
    * Bulk delete: removes every object whose path starts with `prefix`
    * AND (when set) matches `glob`.  Returns the count of deleted
-   * objects.  Refuses an empty prefix + empty glob — the caller must
-   * be explicit about wiping the project namespace.
+   * objects.  A prefix is a plain string match, not a folder: "tmp"
+   * also takes "tmp-old/…" and "tmp.txt" — to delete one folder use
+   * `deleteDir`.  A prefix that names every file of the app ("", "/",
+   * ".") is refused unless a glob says so (`glob: "**"`).
+   *
+   * `dryRun: true` deletes nothing and answers what the same call would
+   * delete: `matched` files of `bytes` in all.
    *
    *   client.files.deleteMany({ prefix: "tmp/" })          // wipe a directory
    *   client.files.deleteMany({ glob: "**\/*.tmp" })       // wipe by pattern
    *   client.files.deleteMany({ prefix: "logs/", glob: "*.bak" })
+   *   client.files.deleteMany({ prefix: "logs/", dryRun: true })  // { deleted: 0, matched, bytes }
    */
   async deleteMany(
-    opts: { prefix?: string; glob?: string },
+    opts: { prefix?: string; glob?: string; dryRun?: boolean },
     init?: { signal?: AbortSignal },
-  ): Promise<{ deleted: number }> {
-    return this.run("files.deleteMany", async () => this.transport.postJSON<{ deleted: number }>(
+  ): Promise<DeleteManyResult> {
+    return this.run("files.deleteMany", async () => this.transport.postJSON<DeleteManyResult>(
       (await this.base()) + "/delete",
-      { prefix: opts.prefix ?? "", glob: opts.glob ?? "" },
+      { prefix: opts.prefix ?? "", glob: opts.glob ?? "", ...(opts.dryRun ? { dry_run: true } : {}) },
       init,
     ));
+  }
+
+  /**
+   * Deletes one folder and everything under it, and nothing beside it:
+   * `deleteDir("tmp")` removes "tmp/a.txt" and "tmp/x/y.png", never
+   * "tmp-old/…" or "tmp.txt".  The path is the folder's, with or without
+   * the closing slash; the app's root ("", "/", ".") and a path with ".."
+   * are refused before any request.  A folder that does not exist
+   * deletes nothing (`deleted: 0`).  It cannot be undone: ask the user
+   * first, with `dryRun: true` to say how much it is.
+   *
+   *   const { matched, bytes } = await client.files.deleteDir("drafts/old", { dryRun: true });
+   *   if (await confirm(`Delete ${matched} files?`)) await client.files.deleteDir("drafts/old");
+   */
+  async deleteDir(
+    path: string,
+    opts: { dryRun?: boolean; signal?: AbortSignal } = {},
+  ): Promise<DeleteManyResult> {
+    const parts = String(path ?? "").split("/").filter((p) => p !== "" && p !== ".");
+    if (parts.length === 0) {
+      throw new Error('files.deleteDir: name a folder ("drafts/old"); the app\'s root cannot be deleted this way');
+    }
+    if (parts.includes("..")) throw new Error('files.deleteDir: the path must not contain ".."');
+    return this.deleteMany(
+      { prefix: parts.join("/") + "/", dryRun: opts.dryRun },
+      opts.signal ? { signal: opts.signal } : undefined,
+    );
   }
 
   /** Atomic rename (copy + delete server-side). */

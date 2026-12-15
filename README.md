@@ -323,7 +323,8 @@ const page = await client.files.list({ prefix: "assets/", glob: "**/*.png", limi
 await client.files.move("draft.md", "published.md");
 await client.files.copy("template.md", "instances/today.md");
 await client.files.del("old.log");
-await client.files.deleteMany({ prefix: "tmp/" });
+await client.files.deleteDir("tmp");                        // the folder tmp/ and everything under it
+await client.files.deleteMany({ prefix: "logs/", glob: "*.bak" });   // by prefix and pattern
 
 // Several operations in one round trip; each result has its own ok and error.
 await client.files.batch([
@@ -355,6 +356,17 @@ try {
 **Files from your own code.** A personal key has no app of its own, so name the app: `new RunApps({ apiKey, project: "my-tool" })`. You get your own files in that app, the same ones the app sees for you. It must be an app you have added or created.
 
 Paths are at most 900 bytes, and a single file is at most 200 MB.
+
+**Deleting a folder.** `deleteDir(path)` deletes one folder and everything under it, and nothing beside it: `deleteDir("tmp")` takes `tmp/a.txt` and `tmp/x/y.png`, never `tmp-old/…` or `tmp.txt`. It refuses the app's root (`""`, `"/"`, `"."`) and any path with `..` before a request is made, and a folder that does not exist deletes nothing. Nothing deleted can be brought back, so ask the user first; `dryRun: true` deletes nothing and answers how much it would be:
+
+```ts
+const { matched, bytes } = await client.files.deleteDir("drafts/old", { dryRun: true });
+if (await ask(`Delete ${matched} files (${Math.ceil(bytes / 1024)} KB)?`)) {
+  const { deleted } = await client.files.deleteDir("drafts/old");
+}
+```
+
+`deleteMany({ prefix, glob, dryRun })` is the wider tool: `prefix` is a plain string match, not a folder (`"tmp"` also matches `tmp-old/…`), and `glob` is matched against the whole path. A prefix that names every file of the app is refused unless a glob says so; to delete everything the user has in your app, write `deleteMany({ glob: "**" })`.
 
 ### Links that let others in: file tokens
 
@@ -959,6 +971,42 @@ const fields = placedFields(placed, { image: pictures, video: clips, audio: soun
 // mediaSlots(model) lists every media input; citation(slot, i) gives that own syntax, if you want to show it.
 ```
 
+### Model slots: let the platform choose the model
+
+An app that uses models for different jobs (a strong one to plan, a quick one to chat, one for pictures) need not hard-code their names. Name the jobs in `bundle.json` at the root of your zip:
+
+```json
+{
+  "models": {
+    "architect": { "capability": "text", "tier": "pro", "label": { "zh": "架构设计", "en": "Architecture" } },
+    "chat": "fast",
+    "cover": { "capability": "image_generation", "default": "Seedream 5.5", "label": "Cover picture" }
+  }
+}
+```
+
+and name a slot where a model's name goes, with an `@`:
+
+```ts
+await client.chat.create({ model: "@architect", messages });
+await client.image.generate({ model: "@cover", prompt });
+```
+
+A slot's name is a lower-case letter, then letters, digits, `-` or `_`; up to 16 slots. `capability` is `text` unless given (`vision`, `image_generation`, `image_edit`, `video_generation`, `text_to_speech`, `speech_to_text`, `embedding`, `realtime`). `tier` asks for the platform's `pro` or `fast` model of that capability (a string alone, as `"chat": "fast"`, is a text slot of that tier); `default` is a model you would have, by its catalogue name; `label` and `description` say what the place is for, to the people who run the platform and in your own settings screen.
+
+The model a slot runs on is the first of these that exists, is open to the user and is of the slot's capability: the model the platform's administrators chose for that place of your app, your `default`, the platform's model for the `tier`, the platform default. So a model that leaves the catalogue never breaks your app, and the platform can move a place of your app to a better model without a new bundle. Every route that takes `model` takes a slot: chat, images, video, speech, transcriptions, embeddings, realtime, the quotes; in a server function too. A slot the bundle does not declare (a typo, a tab older than the bundle, a local dev server before the first upload) is not an error: the call runs on the platform default. The answer's `X-RunApps-Model-Slot` header says which slot was read and where its model came from (`admin`, `app`, `tier`, `default`, `unknown`).
+
+**Letting the user choose.** A real model name in `model` is used as it always was, so a slot is a default, never a lock. To offer a choice, read what each slot uses now, preselect it, and send what the user picked instead:
+
+```ts
+const slots = await client.models.slots();
+// [{ name: "architect", capability: "text", tier: "pro", label: {…}, model: "GPT-6.2 Astra" }, …]
+const model = userChoice.architect ?? "@architect";
+await client.chat.create({ model, messages });
+```
+
+`client.models.slots()` needs no sign-in, like `list()`. Keep the user's choice wherever your app keeps its settings; the platform stores none. `check_bundle` (and the answer to an upload through the MCP) lists the slots it read under `models`, with anything it left out and why, and the publish page shows them.
+
 ## Image, audio, video, embeddings
 
 ```ts
@@ -1162,6 +1210,7 @@ Base URL `https://www.runapps.ai`. Send `Authorization: Bearer <key or app token
 |---|---|
 | `POST /v1/chat/completions` | Chat, OpenAI format |
 | `GET /v1/models` | Model catalogue and prices (no key needed) |
+| `GET /v1/models/slots[?app=<slug>]` | The app's [model slots](#model-slots-let-the-platform-choose-the-model) and the model each uses now (no key needed; an app token names its own app). Any route's `"model": "@<slot>"` uses one. |
 | `POST /v1/images/generations` | Generate images |
 | `POST /v1/images/edits` | Edit an image |
 | `POST /v1/audio/speech` | Text to speech |
@@ -1190,7 +1239,7 @@ With an app token the routes are under `/v1/files`. With a personal key, put the
 | `DELETE /v1/files/<path>` | Delete a file. |
 | `POST /v1/files/move` | `{"from", "to"}` |
 | `POST /v1/files/copy` | `{"from", "to"}` |
-| `POST /v1/files/delete` | `{"prefix"}` or `{"glob"}` deletes many. |
+| `POST /v1/files/delete` | `{"prefix", "glob", "dry_run"}`: deletes every file under the prefix that matches the glob (either may be left out, not both). A folder is a prefix ending in `/`. `"dry_run": true` deletes nothing and answers `{"matched", "bytes"}`. |
 | `POST /v1/files/put-url` | `{"path", "src_url"}`: the platform downloads the URL into the file. |
 | `POST /v1/files/batch` | `{"ops": [...]}`: up to 64 operations, `put_url`, `del`, `move`, `copy`, `exists`, `stat`. |
 | `POST /v1/files/sign` | `{"paths": [...], "expires_in"}`: read links. With `{"rules": [...], "server", "label", "expires_in", "limits": {"per_minute", "concurrent"}}`: a [file token](#links-that-let-others-in-file-tokens), answered as `{token, id, expires_at, server, url}`. |
@@ -1237,8 +1286,8 @@ Every call takes `{ signal }` for cancellation.
 | Service | Methods |
 |---|---|
 | `client.chat` | `create`, `stream`, `structured` |
-| `client.models` | `list` |
-| `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteMany`, `move`, `copy`, `batch` |
+| `client.models` | `list`, `default`, `slots` |
+| `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteDir`, `deleteMany`, `move`, `copy`, `batch` |
 | `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `submitEdit`, `waitGenerate`, `waitEdit`, `getAsyncStatus`, `getAsyncEditStatus` |
 | `client.audio` | `speech`, `speechAsync`, `submitSpeech`, `waitSpeech`, `getSpeechStatus`, `transcribe`, `transcribeAsync`, `submitTranscribe`, `waitTranscribe`, `getTranscribeStatus` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |
