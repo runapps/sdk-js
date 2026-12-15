@@ -1005,7 +1005,7 @@ const model = userChoice.architect ?? "@architect";
 await client.chat.create({ model, messages });
 ```
 
-`client.models.slots()` needs no sign-in, like `list()`. Keep the user's choice wherever your app keeps its settings; the platform stores none. `check_bundle` (and the answer to an upload through the MCP) lists the slots it read under `models`, with anything it left out and why, and the publish page shows them.
+`client.models.slots()` needs no sign-in, like `list()`. Keep the user's choice wherever your app keeps its settings; the platform stores none. `check_bundle` (and the answer to an upload through the MCP) lists the slots it read under `models`, with anything it left out and why, and says when a `default` names no model of the catalogue or one of another kind (the slot then runs on the platform default); the publish page shows each slot with the model it uses.
 
 ## Image, audio, video, embeddings
 
