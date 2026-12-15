@@ -1,3 +1,4 @@
+import { appSlugOf } from "./apps.js";
 /**
  * The `reasoning_effort` levels a chat model takes and its default
  * (`undefined`: the upstream's own), or null when it can't think — read
@@ -64,10 +65,14 @@ export const defaultModel = (models, capability) => {
     const pool = capability ? models.filter((m) => m.capability === capability) : models;
     return pool.find((m) => m.is_default) ?? null;
 };
+/** `"@" + name`: what a call passes as `model` to use a slot's model. */
+export const slotModel = (name) => "@" + name;
 export class ModelsService {
     transport;
-    constructor(transport) {
+    project;
+    constructor(transport, project) {
         this.transport = transport;
+        this.project = project;
     }
     /**
      * List models available on the gateway. Pass `{ capability: "..." }` to
@@ -84,6 +89,22 @@ export class ModelsService {
         // along, for the models open only to some users.
         const resp = await this.transport.getPublicJSON(path, { ...init, withHeldToken: true });
         return resp.data;
+    }
+    /**
+     * The app's model slots (bundle.json `"models"`), each with the model it
+     * uses now: the platform's choice for that place of this app, else the
+     * app's own default, else its tier's model, else the platform default.
+     * To use one, pass `model: "@<name>"` (any call that takes a model); to
+     * let the user override it, show `model` preselected in a picker and
+     * send what they picked instead. Like `list()` it needs no sign-in and
+     * never starts one. Empty for an app that declares none.
+     */
+    async slots(init) {
+        const fromHost = typeof location !== "undefined" ? appSlugOf(location.hostname) : "";
+        const app = fromHost || this.project || "";
+        const path = "/v1/models/slots" + (app ? `?app=${encodeURIComponent(app)}` : "");
+        const resp = await this.transport.getPublicJSON(path, { ...init, withHeldToken: true });
+        return resp.slots ?? [];
     }
     /**
      * The platform's default model for a capability (`"text"` unless given):

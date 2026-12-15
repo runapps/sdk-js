@@ -131,9 +131,30 @@ export declare const defaultVoice: (model: Model) => string | null;
  * `client.models.list({ capability })`). Null when the list has none.
  */
 export declare const defaultModel: (models: Model[], capability?: string) => Model | null;
+/**
+ * A place an app uses a model, declared under `"models"` in its
+ * bundle.json, with the model a call naming it runs on now. A call names
+ * the slot where a model's name goes: `model: "@architect"`.
+ */
+export interface ModelSlot {
+    /** The slot's name; `"@" + name` is what a call passes as `model`. */
+    name: string;
+    /** What kind of model fills it: "text", "image_generation", … */
+    capability: string;
+    /** The tier the app asked for: "pro", "fast"; absent for the platform default. */
+    tier?: string;
+    /** What the place is called: one text, or by language (`{ zh, en }`). */
+    label?: string | Record<string, string>;
+    description?: string;
+    /** The catalogue name of the model the slot uses now, for this caller. */
+    model: string;
+}
+/** `"@" + name`: what a call passes as `model` to use a slot's model. */
+export declare const slotModel: (name: string) => string;
 export declare class ModelsService {
     private readonly transport;
-    constructor(transport: Transport);
+    private readonly project?;
+    constructor(transport: Transport, project?: string | undefined);
     /**
      * List models available on the gateway. Pass `{ capability: "..." }` to
      * filter server-side. Needs no sign-in or key; a client already signed in
@@ -142,6 +163,18 @@ export declare class ModelsService {
     list(opts?: ModelListOptions, init?: {
         signal?: AbortSignal;
     }): Promise<Model[]>;
+    /**
+     * The app's model slots (bundle.json `"models"`), each with the model it
+     * uses now: the platform's choice for that place of this app, else the
+     * app's own default, else its tier's model, else the platform default.
+     * To use one, pass `model: "@<name>"` (any call that takes a model); to
+     * let the user override it, show `model` preselected in a picker and
+     * send what they picked instead. Like `list()` it needs no sign-in and
+     * never starts one. Empty for an app that declares none.
+     */
+    slots(init?: {
+        signal?: AbortSignal;
+    }): Promise<ModelSlot[]>;
     /**
      * The platform's default model for a capability (`"text"` unless given):
      * the admin-starred one, else the first. What a request without `model`

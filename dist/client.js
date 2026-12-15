@@ -199,7 +199,7 @@ export class RunApps {
         this.tools = new ToolsService(transport, this.events);
         this.web = new WebService(this.tools);
         this.chat = new ChatService(transport, this.events, this.tools);
-        this.models = new ModelsService(transport);
+        this.models = new ModelsService(transport, options.project);
         this.image = new ImageService(transport, this.events);
         this.audio = new AudioService(transport, this.events);
         this.video = new VideoService(transport, this.events);
