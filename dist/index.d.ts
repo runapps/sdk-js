@@ -34,7 +34,7 @@ export type { ImageGenerateParams, ImageResult, ImageUsage, ImageResponse, Image
 export type { SpeechParams, SpeechResponse, TranscribeParams, TranscribeResponse, AudioFileInput, SpeechJob, TranscribeJob, AudioWaitInit, } from "./audio.js";
 export type { RealtimeEvent, RealtimeUsage, RealtimeCloseInfo, RealtimeConnectOptions, RealtimeSpeech, SpeakSource, SpeakChunk, WebSocketLike, WebSocketConstructor, } from "./realtime.js";
 export { RealtimeSession, pcm16FromFloat32, float32FromPCM16, bytesToBase64, base64ToBytes, } from "./realtime.js";
-export type { VideoGenerateParams, VideoTask, AssetVerifyEntry, VideoStatus, VideoUsageTokens, WaitOptions, } from "./video.js";
+export type { VideoGenerateParams, VideoTask, AssetVerifyEntry, VideoStatus, VideoUsageTokens, WaitOptions, FrameTime, VideoFramesOptions, VideoFrame, VideoFrames, VideoFramesJob, } from "./video.js";
 export type { Quote } from "./quote.js";
 export { estimateCost, unitCostRange, type CostEstimate } from "./cost.js";
 export type { Me } from "./client.js";

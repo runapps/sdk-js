@@ -2187,6 +2187,29 @@ function asBytes(v) {
 }
 
 // src/video.ts
+var FRAMES_SYNC_MAX = 4;
+function framesBody(url, o) {
+  const b = { url };
+  if (o.at !== void 0) b.at = o.at;
+  if (o.count !== void 0) b.count = o.count;
+  if (o.format !== void 0) b.format = o.format;
+  if (o.quality !== void 0) b.quality = o.quality;
+  if (o.maxWidth !== void 0) b.max_width = o.maxWidth;
+  if (o.maxHeight !== void 0) b.max_height = o.maxHeight;
+  return b;
+}
+var frameFailureStatus = {
+  unsupported_video: 422,
+  video_too_large: 413,
+  video_unreachable: 400,
+  timeout: 504
+};
+function framesFailed(j) {
+  const status = j.code && frameFailureStatus[j.code] || 502;
+  const e = new APIError(status, "video_frames_failed", j.error ?? "taking the pictures failed", j.code);
+  e.jobId = j.id;
+  return e;
+}
 var VideoService = class {
   constructor(transport, events) {
     __publicField(this, "transport", transport);
@@ -2248,6 +2271,87 @@ var VideoService = class {
       }
       await sleep4(interval, opts.signal);
     }
+  }
+  /**
+   * Take pictures out of a video: at given times, the last picture, or
+   * a number spread evenly. `url` is the video's address — a result's
+   * `video_url`, a file's `url` or `files.url(path)`, or any public http(s)
+   * address. Each picture comes back as a result link, to show or to keep
+   * with `files.putFromURL(path, frame.url)`.
+   *
+   * ```ts
+   * const { data } = await client.video.frames(status.video_url, { at: ["last"] });
+   * // continue the clip from where it ended
+   * await client.video.generate(model, { prompt, first_frame_url: data[0].url });
+   * ```
+   *
+   * Only H.264 video in MP4 / MOV (what the platform's video models
+   * make, and most cameras and browsers record) is read; anything else
+   * fails with `code` "unsupported_video". Charged per picture.
+   */
+  async frames(url, opts = {}) {
+    const n = opts.at?.length ?? opts.count ?? 0;
+    const useJob = opts.async ?? n > FRAMES_SYNC_MAX;
+    const init = opts.signal ? { signal: opts.signal } : void 0;
+    if (!useJob) {
+      return wrapEvents(
+        this.events,
+        { model: "video-frames", capability: "video_frames" },
+        () => this.transport.postJSON("/v1/video/frames", framesBody(url, opts), init)
+      );
+    }
+    const job = await this.submitFrames(url, opts);
+    return this.waitFrames(job.id, opts, job);
+  }
+  /** Submit-only `frames()`: answers the job at once; finish it with
+   *  `waitFrames(id)` or poll `getFramesStatus(id)` (a job survives a
+   *  page reload and a server restart). */
+  async submitFrames(url, opts = {}) {
+    const init = opts.signal ? { signal: opts.signal } : void 0;
+    return wrapEvents(
+      this.events,
+      { model: "video-frames", capability: "video_frames" },
+      () => this.transport.postJSON("/v1/async/video/frames", framesBody(url, opts), init)
+    );
+  }
+  /** One poll of a frames job. */
+  async getFramesStatus(id, init) {
+    this.events.emit("job:poll", { id, capability: "video_frames" });
+    return this.transport.getJSON(
+      `/v1/async/video/frames/${encodeURIComponent(id)}`,
+      init
+    );
+  }
+  /** Poll a frames job until it ends; throws an `APIError` with `code`
+   *  (and `jobId`) when it failed. */
+  async waitFrames(id, opts = {}, first) {
+    const interval = opts.pollIntervalMs ?? 1e3;
+    const signal = opts.signal;
+    let last = "";
+    const report = (j) => {
+      if (!opts.onProgress || !j.progress) return;
+      const key = `${j.progress.done}/${j.progress.total}`;
+      if (key === last) return;
+      last = key;
+      try {
+        opts.onProgress({ done: j.progress.done, total: j.progress.total });
+      } catch {
+      }
+    };
+    let current = first ?? await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal);
+    report(current);
+    while (current.status !== "succeeded" && current.status !== "failed") {
+      await sleep4(interval, signal);
+      current = await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal);
+      report(current);
+    }
+    if (current.status === "failed") throw framesFailed(current);
+    return {
+      video: current.video,
+      data: current.data ?? [],
+      expires_at: current.expires_at ?? 0,
+      usage: current.usage ?? { frames: 0, total_cost: 0 }
+    };
   }
   /**
    * Download the raw video bytes for a completed task — only when the page
@@ -3595,7 +3699,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.32.0";
+var SDK_VERSION = "0.33.0";
 
 // src/report.ts
 var KEEP = 20;

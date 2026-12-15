@@ -144,6 +144,83 @@ export interface VideoStatus {
      */
     attribution?: string;
 }
+/**
+ * Which pictures `video.frames()` takes: a time in seconds, a share of
+ * the video (`"50%"`), `"first"` or `"last"` (the very last picture, the
+ * one a "continue from here" video starts with).
+ */
+export type FrameTime = number | `${number}%` | "first" | "last";
+/** Options of `video.frames()`. */
+export interface VideoFramesOptions {
+    /** The pictures to take, in the order answered (up to 30). */
+    at?: FrameTime[];
+    /** Or this many pictures spread evenly over the video (up to 30). */
+    count?: number;
+    /** Picture format; JPEG by default. */
+    format?: "jpeg" | "png" | "webp";
+    /** 1–100 for JPEG and WebP; 90 / 85 by default. */
+    quality?: number;
+    /** Scale pictures down to fit (never up); the video's own size by default. */
+    maxWidth?: number;
+    maxHeight?: number;
+    /**
+     * Run as a job and poll it (true), or answer in one request (false).
+     * By default up to 4 pictures are one request and more are a job.
+     */
+    async?: boolean;
+    /** Job polling interval; 1000 ms by default. */
+    pollIntervalMs?: number;
+    /** Called as a job's pictures are made. */
+    onProgress?: (p: {
+        done: number;
+        total: number;
+    }) => void;
+    signal?: AbortSignal;
+}
+/** One picture taken out of a video. */
+export interface VideoFrame {
+    /** The picture's own time in the video, seconds (the frame shown at
+     *  the time asked). */
+    at: number;
+    /** A result link (like a model's result): kept near the reader until
+     *  `expires_at`; keep it for good with `files.putFromURL(path, url)`. */
+    url: string;
+    width: number;
+    height: number;
+    content_type: string;
+}
+/** What `video.frames()` answers. */
+export interface VideoFrames {
+    video: {
+        duration: number;
+        width: number;
+        height: number;
+        fps: number;
+        codec: string;
+        frames: number;
+    };
+    data: VideoFrame[];
+    /** Unix seconds when the `url`s stop working. */
+    expires_at: number;
+    usage: {
+        frames: number;
+        total_cost: number;
+    };
+}
+/** A frames job as `submitFrames()` / `getFramesStatus()` answer it. */
+export interface VideoFramesJob extends Partial<VideoFrames> {
+    id: string;
+    status: "queued" | "running" | "succeeded" | "failed" | (string & {});
+    created_at?: number;
+    progress?: {
+        done: number;
+        total: number;
+    };
+    error?: string;
+    /** Why it failed: "unsupported_video" (only H.264 in MP4/MOV is read),
+     *  "video_too_large", "video_unreachable", "timeout". */
+    code?: string;
+}
 export interface WaitOptions {
     /** Defaults to 5000ms. */
     pollIntervalMs?: number;
@@ -180,6 +257,35 @@ export declare class VideoService {
      * and the task is still running, so call `wait()` again later.
      */
     wait(taskID: string, opts?: WaitOptions): Promise<VideoStatus>;
+    /**
+     * Take pictures out of a video: at given times, the last picture, or
+     * a number spread evenly. `url` is the video's address — a result's
+     * `video_url`, a file's `url` or `files.url(path)`, or any public http(s)
+     * address. Each picture comes back as a result link, to show or to keep
+     * with `files.putFromURL(path, frame.url)`.
+     *
+     * ```ts
+     * const { data } = await client.video.frames(status.video_url, { at: ["last"] });
+     * // continue the clip from where it ended
+     * await client.video.generate(model, { prompt, first_frame_url: data[0].url });
+     * ```
+     *
+     * Only H.264 video in MP4 / MOV (what the platform's video models
+     * make, and most cameras and browsers record) is read; anything else
+     * fails with `code` "unsupported_video". Charged per picture.
+     */
+    frames(url: string, opts?: VideoFramesOptions): Promise<VideoFrames>;
+    /** Submit-only `frames()`: answers the job at once; finish it with
+     *  `waitFrames(id)` or poll `getFramesStatus(id)` (a job survives a
+     *  page reload and a server restart). */
+    submitFrames(url: string, opts?: Omit<VideoFramesOptions, "async" | "pollIntervalMs" | "onProgress">): Promise<VideoFramesJob>;
+    /** One poll of a frames job. */
+    getFramesStatus(id: string, init?: {
+        signal?: AbortSignal;
+    }): Promise<VideoFramesJob>;
+    /** Poll a frames job until it ends; throws an `APIError` with `code`
+     *  (and `jobId`) when it failed. */
+    waitFrames(id: string, opts?: Pick<VideoFramesOptions, "pollIntervalMs" | "onProgress" | "signal">, first?: VideoFramesJob): Promise<VideoFrames>;
     /**
      * Download the raw video bytes for a completed task — only when the page
      * needs the bytes themselves (to edit or analyse them). To keep the

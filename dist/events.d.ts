@@ -23,6 +23,8 @@
  */
 /** Capability bucket of the calling service, mirroring /v1/models. */
 export type SDKCapability = "text" | "vision" | "embedding" | "image_generation" | "image_edit" | "text_to_speech" | "speech_to_text" | "video_generation"
+/** Pictures taken out of a video (`video.frames`). */
+ | "video_frames"
 /** A realtime voice session (`client.realtime`). */
  | "realtime"
 /** A platform tool call (`client.tools`, `client.web`); `model` is the tool's name. */
