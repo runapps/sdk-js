@@ -180,8 +180,6 @@ export interface ModelSlot {
   name: string;
   /** What kind of model fills it: "text", "image_generation", … */
   capability: string;
-  /** The tier the app asked for: "pro", "fast"; absent for the platform default. */
-  tier?: string;
   /** What the place is called: one text, or by language (`{ zh, en }`). */
   label?: string | Record<string, string>;
   description?: string;
@@ -221,7 +219,7 @@ export class ModelsService {
   /**
    * The app's model slots (bundle.json `"models"`), each with the model it
    * uses now: the platform's choice for that place of this app, else the
-   * app's own default, else its tier's model, else the platform default.
+   * app's own default, else the platform default.
    * To use one, pass `model: "@<name>"` (any call that takes a model); to
    * let the user override it, show `model` preselected in a picker and
    * send what they picked instead. Like `list()` it needs no sign-in and

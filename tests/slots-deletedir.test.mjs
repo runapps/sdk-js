@@ -55,7 +55,7 @@ test("a dry run asks with dry_run and answers what would go", async () => {
 });
 
 test("models.slots names the app and sends a held key, never asking for a token", async () => {
-  const slots = [{ name: "architect", capability: "text", tier: "pro", label: { zh: "架构", en: "Architecture" }, model: "Big" }];
+  const slots = [{ name: "architect", capability: "text", label: { zh: "架构", en: "Architecture" }, model: "Big" }];
   const { seen, fetch } = capture(() => ({ slots }));
   const got = await client(fetch, { project: "demo" }).models.slots();
   assert.deepEqual(got, slots);

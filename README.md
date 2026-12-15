@@ -978,8 +978,8 @@ An app that uses models for different jobs (a strong one to plan, a quick one to
 ```json
 {
   "models": {
-    "architect": { "capability": "text", "tier": "pro", "label": { "zh": "架构设计", "en": "Architecture" } },
-    "chat": "fast",
+    "architect": { "label": { "zh": "架构设计", "en": "Architecture" }, "description": "Plans the whole project: the strongest model." },
+    "chat": { "label": "Chat", "description": "Short replies: a quick model is enough." },
     "cover": { "capability": "image_generation", "default": "Seedream 5.5", "label": "Cover picture" }
   }
 }
@@ -992,15 +992,15 @@ await client.chat.create({ model: "@architect", messages });
 await client.image.generate({ model: "@cover", prompt });
 ```
 
-A slot's name is a lower-case letter, then letters, digits, `-` or `_`; up to 16 slots. `capability` is `text` unless given (`vision`, `image_generation`, `image_edit`, `video_generation`, `text_to_speech`, `speech_to_text`, `embedding`, `realtime`). `tier` asks for the platform's `pro` or `fast` model of that capability (a string alone, as `"chat": "fast"`, is a text slot of that tier); `default` is a model you would have, by its catalogue name; `label` and `description` say what the place is for, to the people who run the platform and in your own settings screen.
+A slot's name is a lower-case letter, then letters, digits, `-` or `_`; up to 16 slots. `capability` is `text` unless given (`vision`, `image_generation`, `image_edit`, `video_generation`, `text_to_speech`, `speech_to_text`, `embedding`, `realtime`). `default` is the model you would have, by its catalogue name; `label` and `description` say what the place is for and what kind of model suits it, to the people who run the platform and in your own settings screen. A capability alone is enough: `"chat": "text"`.
 
-The model a slot runs on is the first of these that exists, is open to the user and is of the slot's capability: the model the platform's administrators chose for that place of your app, your `default`, the platform's model for the `tier`, the platform default. So a model that leaves the catalogue never breaks your app, and the platform can move a place of your app to a better model without a new bundle. Every route that takes `model` takes a slot: chat, images, video, speech, transcriptions, embeddings, realtime, the quotes; in a server function too. A slot the bundle does not declare (a typo, a tab older than the bundle, a local dev server before the first upload) is not an error: the call runs on the platform default. The answer's `X-RunApps-Model-Slot` header says which slot was read and where its model came from (`admin`, `app`, `tier`, `default`, `unknown`).
+The model a slot runs on is the first of these that exists, is open to the user and is of the slot's capability: the model the platform's administrators chose for that place of your app, your `default`, the platform default. So a model that leaves the catalogue never breaks your app, and the platform can move a place of your app to a better model without a new bundle. Every route that takes `model` takes a slot: chat, images, video, speech, transcriptions, embeddings, realtime, the quotes; in a server function too. A slot the bundle does not declare (a typo, a tab older than the bundle, a local dev server before the first upload) is not an error: the call runs on the platform default. The answer's `X-RunApps-Model-Slot` header says which slot was read and where its model came from (`admin`, `app`, `default`, `unknown`).
 
 **Letting the user choose.** A real model name in `model` is used as it always was, so a slot is a default, never a lock. To offer a choice, read what each slot uses now, preselect it, and send what the user picked instead:
 
 ```ts
 const slots = await client.models.slots();
-// [{ name: "architect", capability: "text", tier: "pro", label: {…}, model: "GPT-6.2 Astra" }, …]
+// [{ name: "architect", capability: "text", label: {…}, description: "…", model: "GPT-6.2 Astra" }, …]
 const model = userChoice.architect ?? "@architect";
 await client.chat.create({ model, messages });
 ```
