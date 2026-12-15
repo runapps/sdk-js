@@ -32,6 +32,8 @@ export type SDKCapability =
   | "text_to_speech"
   | "speech_to_text"
   | "video_generation"
+  /** Pictures taken out of a video (`video.frames`). */
+  | "video_frames"
   /** A realtime voice session (`client.realtime`). */
   | "realtime"
   /** A platform tool call (`client.tools`, `client.web`); `model` is the tool's name. */

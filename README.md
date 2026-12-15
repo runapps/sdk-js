@@ -1029,6 +1029,26 @@ const pic = await client.files.putFromURL(`images/${job.id}.png`, result.data[0]
 
 `VideoGenerateParams` covers keyframes (`first_frame_url`, `last_frame_url`), reference inputs, source video, image and audio drivers, `service_tier: "flex"`, and more. Every `*_url` accepts `https://` or a `data:` URI (`encodeImageUrl(bytes)`).
 
+### Pictures out of a video
+
+`client.video.frames(url, options)` takes pictures out of a video: at given times, a share of the length, the very last picture (to continue a clip from where it ended), or a number spread evenly. `url` is any video's address — a result's `video_url`, a file's `url` or `files.url(path)`, any public `https://` link. Each picture comes back as a result link, like a model's: show it, pass it to the next call, or keep it with `putFromURL`.
+
+```ts
+// The last picture of a clip, as the first frame of the next one.
+const { data } = await client.video.frames(status.video_url, { at: ["last"] });
+await client.video.generate("Seedance 2.5", { prompt: "the camera keeps moving forward", first_frame_url: data[0].url });
+
+// Thumbnails for a timeline: 12 pictures spread over the video, small WebP.
+const strip = await client.video.frames(fileUrl, { count: 12, format: "webp", maxWidth: 240,
+  onProgress: ({ done, total }) => console.log(done, total) });
+strip.video;   // { duration: 10, width: 1920, height: 1080, fps: 24, codec: "h264", frames: 240 }
+strip.data;    // [{ at: 0.417, url: "https://files.runapps.ai/g/…", width: 240, height: 135, content_type: "image/webp" }, …]
+```
+
+`at` takes seconds (`2.5`), a share (`"50%"`), `"first"` and `"last"`, up to 30 pictures in a call; a time past the end is the last picture, and each answer's `at` is the time of the picture shown then. `format` is `jpeg` (the default), `png` or `webp`; `quality` 1–100; `maxWidth` / `maxHeight` scale down to fit. Up to 4 pictures are answered in one request, more run as a job (`async: true` asks for a job anyway); to keep a job across a reload, `submitFrames` → keep `job.id` → `waitFrames(id)`. It works the same in a server function (`ctx.client.video.frames`), durable runs included.
+
+Only H.264 video in MP4 or MOV is read — what the platform's video models make and what phones, cameras and browsers record. Anything else (H.265, AV1, WebM) fails with an `APIError` whose `code` is `unsupported_video`; the other codes are `video_unreachable` (the address answered an error), `video_too_large` (more than 1 GB had to be read) and `timeout`. Charged per picture (the price is in `usage.total_cost`); a call that fails costs nothing.
+
 ### Faces in Seedance references
 
 Seedance refuses a reference picture with a realistic face. For users the platform has enabled it for (`seedance_asset_verify` in `client.me().features`), a Seedance call does this by itself: every picture in `first_frame_url`, `last_frame_url` and `reference_image_urls` is checked, and one with a face is sent to Seedance as its asset, so an app just sends its pictures. The call fails only when Volcengine's review refuses a picture (`rejected`, 422) or the library is too busy to take it (`busy`, 429, with `Retry-After`); a picture that cannot be checked goes as it was. For other users nothing changes.
@@ -1154,7 +1174,8 @@ Base URL `https://www.runapps.ai`. Send `Authorization: Bearer <key or app token
 | `POST /v1/embeddings` | Embeddings |
 | `GET /v1/tools` | The platform's tools, their JSON Schema and price (no key needed) |
 | `POST /v1/tools/<name>` | Run one: the body is its arguments; answers `{content, data, usage}` |
-| `/v1/async/…` | Async versions of the image and audio calls: submit, then poll |
+| `POST /v1/video/frames` | Pictures out of a video, up to 4: `{url, at: [seconds, "50%", "first", "last"] \| count, format, quality, max_width, max_height}` |
+| `/v1/async/…` | Async versions of the image, audio and video-frames calls (`/v1/async/video/frames`, up to 30 pictures): submit, then poll |
 
 ### Files over HTTP
 
@@ -1221,7 +1242,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `submitEdit`, `waitGenerate`, `waitEdit`, `getAsyncStatus`, `getAsyncEditStatus` |
 | `client.audio` | `speech`, `speechAsync`, `submitSpeech`, `waitSpeech`, `getSpeechStatus`, `transcribe`, `transcribeAsync`, `submitTranscribe`, `waitTranscribe`, `getTranscribeStatus` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |
-| `client.video` | `generate`, `getStatus`, `wait`, `getContent` |
+| `client.video` | `generate`, `quote`, `getStatus`, `wait`, `getContent`, `frames`, `submitFrames`, `waitFrames`, `getFramesStatus` |
 | `client.embeddings` | `create` |
 | `client.tools` | `list`, `definitions`, `call`, `runCalls` |
 | `client.web` | `search`, `fetch` |

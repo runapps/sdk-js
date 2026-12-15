@@ -5,6 +5,7 @@ import type { PromptInput } from "./chat.js";
 import type { Usage } from "./types.js";
 import type { SDKEvents } from "./events.js";
 import { wrapEvents } from "./event-wrap.js";
+import { APIError } from "./errors.js";
 
 /* ------------------------------------------------------------------ */
 /* Request                                                             */
@@ -173,6 +174,110 @@ export interface VideoStatus {
 /* Service                                                             */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* Frames                                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Which pictures `video.frames()` takes: a time in seconds, a share of
+ * the video (`"50%"`), `"first"` or `"last"` (the very last picture, the
+ * one a "continue from here" video starts with).
+ */
+export type FrameTime = number | `${number}%` | "first" | "last";
+
+/** Options of `video.frames()`. */
+export interface VideoFramesOptions {
+  /** The pictures to take, in the order answered (up to 30). */
+  at?: FrameTime[];
+  /** Or this many pictures spread evenly over the video (up to 30). */
+  count?: number;
+  /** Picture format; JPEG by default. */
+  format?: "jpeg" | "png" | "webp";
+  /** 1–100 for JPEG and WebP; 90 / 85 by default. */
+  quality?: number;
+  /** Scale pictures down to fit (never up); the video's own size by default. */
+  maxWidth?: number;
+  maxHeight?: number;
+  /**
+   * Run as a job and poll it (true), or answer in one request (false).
+   * By default up to 4 pictures are one request and more are a job.
+   */
+  async?: boolean;
+  /** Job polling interval; 1000 ms by default. */
+  pollIntervalMs?: number;
+  /** Called as a job's pictures are made. */
+  onProgress?: (p: { done: number; total: number }) => void;
+  signal?: AbortSignal;
+}
+
+/** One picture taken out of a video. */
+export interface VideoFrame {
+  /** The picture's own time in the video, seconds (the frame shown at
+   *  the time asked). */
+  at: number;
+  /** A result link (like a model's result): kept near the reader until
+   *  `expires_at`; keep it for good with `files.putFromURL(path, url)`. */
+  url: string;
+  width: number;
+  height: number;
+  content_type: string;
+}
+
+/** What `video.frames()` answers. */
+export interface VideoFrames {
+  video: {
+    duration: number;
+    width: number;
+    height: number;
+    fps: number;
+    codec: string;
+    frames: number;
+  };
+  data: VideoFrame[];
+  /** Unix seconds when the `url`s stop working. */
+  expires_at: number;
+  usage: { frames: number; total_cost: number };
+}
+
+/** A frames job as `submitFrames()` / `getFramesStatus()` answer it. */
+export interface VideoFramesJob extends Partial<VideoFrames> {
+  id: string;
+  status: "queued" | "running" | "succeeded" | "failed" | (string & {});
+  created_at?: number;
+  progress?: { done: number; total: number };
+  error?: string;
+  /** Why it failed: "unsupported_video" (only H.264 in MP4/MOV is read),
+   *  "video_too_large", "video_unreachable", "timeout". */
+  code?: string;
+}
+
+const FRAMES_SYNC_MAX = 4;
+
+function framesBody(url: string, o: VideoFramesOptions): Record<string, unknown> {
+  const b: Record<string, unknown> = { url };
+  if (o.at !== undefined) b.at = o.at;
+  if (o.count !== undefined) b.count = o.count;
+  if (o.format !== undefined) b.format = o.format;
+  if (o.quality !== undefined) b.quality = o.quality;
+  if (o.maxWidth !== undefined) b.max_width = o.maxWidth;
+  if (o.maxHeight !== undefined) b.max_height = o.maxHeight;
+  return b;
+}
+
+const frameFailureStatus: Record<string, number> = {
+  unsupported_video: 422,
+  video_too_large: 413,
+  video_unreachable: 400,
+  timeout: 504,
+};
+
+function framesFailed(j: VideoFramesJob): APIError {
+  const status = (j.code && frameFailureStatus[j.code]) || 502;
+  const e = new APIError(status, "video_frames_failed", j.error ?? "taking the pictures failed", j.code);
+  e.jobId = j.id;
+  return e;
+}
+
 export interface WaitOptions {
   /** Defaults to 5000ms. */
   pollIntervalMs?: number;
@@ -256,6 +361,95 @@ export class VideoService {
       }
       await sleep(interval, opts.signal);
     }
+  }
+
+  /**
+   * Take pictures out of a video: at given times, the last picture, or
+   * a number spread evenly. `url` is the video's address — a result's
+   * `video_url`, a file's `url` or `files.url(path)`, or any public http(s)
+   * address. Each picture comes back as a result link, to show or to keep
+   * with `files.putFromURL(path, frame.url)`.
+   *
+   * ```ts
+   * const { data } = await client.video.frames(status.video_url, { at: ["last"] });
+   * // continue the clip from where it ended
+   * await client.video.generate(model, { prompt, first_frame_url: data[0].url });
+   * ```
+   *
+   * Only H.264 video in MP4 / MOV (what the platform's video models
+   * make, and most cameras and browsers record) is read; anything else
+   * fails with `code` "unsupported_video". Charged per picture.
+   */
+  async frames(url: string, opts: VideoFramesOptions = {}): Promise<VideoFrames> {
+    const n = opts.at?.length ?? opts.count ?? 0;
+    const useJob = opts.async ?? n > FRAMES_SYNC_MAX;
+    const init = opts.signal ? { signal: opts.signal } : undefined;
+    if (!useJob) {
+      return wrapEvents(this.events, { model: "video-frames", capability: "video_frames" }, () =>
+        this.transport.postJSON<VideoFrames>("/v1/video/frames", framesBody(url, opts), init),
+      );
+    }
+    const job = await this.submitFrames(url, opts);
+    return this.waitFrames(job.id, opts, job);
+  }
+
+  /** Submit-only `frames()`: answers the job at once; finish it with
+   *  `waitFrames(id)` or poll `getFramesStatus(id)` (a job survives a
+   *  page reload and a server restart). */
+  async submitFrames(
+    url: string,
+    opts: Omit<VideoFramesOptions, "async" | "pollIntervalMs" | "onProgress"> = {},
+  ): Promise<VideoFramesJob> {
+    const init = opts.signal ? { signal: opts.signal } : undefined;
+    return wrapEvents(this.events, { model: "video-frames", capability: "video_frames" }, () =>
+      this.transport.postJSON<VideoFramesJob>("/v1/async/video/frames", framesBody(url, opts), init),
+    );
+  }
+
+  /** One poll of a frames job. */
+  async getFramesStatus(id: string, init?: { signal?: AbortSignal }): Promise<VideoFramesJob> {
+    this.events.emit("job:poll", { id, capability: "video_frames" });
+    return this.transport.getJSON<VideoFramesJob>(
+      `/v1/async/video/frames/${encodeURIComponent(id)}`,
+      init,
+    );
+  }
+
+  /** Poll a frames job until it ends; throws an `APIError` with `code`
+   *  (and `jobId`) when it failed. */
+  async waitFrames(
+    id: string,
+    opts: Pick<VideoFramesOptions, "pollIntervalMs" | "onProgress" | "signal"> = {},
+    first?: VideoFramesJob,
+  ): Promise<VideoFrames> {
+    const interval = opts.pollIntervalMs ?? 1000;
+    const signal = opts.signal;
+    let last = "";
+    const report = (j: VideoFramesJob) => {
+      if (!opts.onProgress || !j.progress) return;
+      const key = `${j.progress.done}/${j.progress.total}`;
+      if (key === last) return;
+      last = key;
+      try {
+        opts.onProgress({ done: j.progress.done, total: j.progress.total });
+      } catch {
+        /* never fail the job over the callback */
+      }
+    };
+    let current = first ?? (await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal));
+    report(current);
+    while (current.status !== "succeeded" && current.status !== "failed") {
+      await sleep(interval, signal);
+      current = await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal);
+      report(current);
+    }
+    if (current.status === "failed") throw framesFailed(current);
+    return {
+      video: current.video!,
+      data: current.data ?? [],
+      expires_at: current.expires_at ?? 0,
+      usage: current.usage ?? { frames: 0, total_cost: 0 },
+    };
   }
 
   /**

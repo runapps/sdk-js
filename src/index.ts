@@ -253,6 +253,11 @@ export type {
   VideoStatus,
   VideoUsageTokens,
   WaitOptions,
+  FrameTime,
+  VideoFramesOptions,
+  VideoFrame,
+  VideoFrames,
+  VideoFramesJob,
 } from "./video.js";
 
 // Quotes: what a call would cost (video.quote, image.quote, audio.quoteSpeech)
