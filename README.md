@@ -1007,6 +1007,8 @@ await client.chat.create({ model, messages });
 
 `client.models.slots()` needs no sign-in, like `list()`. Keep the user's choice wherever your app keeps its settings; the platform stores none. `check_bundle` (and the answer to an upload through the MCP) lists the slots it read under `models`, with anything it left out and why, and says when a `default` names no model of the catalogue or one of another kind (the slot then runs on the platform default); the publish page shows each slot with the model it uses.
 
+**With the agent harness, no code.** A slot named `assistant` is where [`@runappsai/agent`](https://github.com/runapps/agent) (0.3.6+) runs a chat or an agent whose host names no model: declare it in `bundle.json` and `renderChat(el, { client })` sends `"@assistant"` by itself, reads the slot's model for its limits and shows it as the default in its settings, where the user can pick another. An app that declares no such slot sends no model, as before; a slot of another name is passed as `model: "@<slot>"`.
+
 ## Image, audio, video, embeddings
 
 ```ts
