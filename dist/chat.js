@@ -410,13 +410,43 @@ function repairJSON(s) {
 /* SSE parsing                                                         */
 /* ------------------------------------------------------------------ */
 /**
+ * Reads a body as text. A server function's sandbox holds the whole body as
+ * a string and says so with `readAllText`: turning it into bytes and back
+ * costs its small interpreter seconds a megabyte. Everywhere else the bytes
+ * are decoded as they arrive.
+ */
+function textReader(body) {
+    if (typeof body.readAllText === "function") {
+        let sent = false;
+        return {
+            async read() {
+                if (sent)
+                    return { done: true, value: "" };
+                sent = true;
+                return { done: false, value: await body.readAllText() };
+            },
+            cancel: () => body.cancel(),
+            releaseLock: () => undefined,
+        };
+    }
+    const decoder = new TextDecoder();
+    const reader = body.getReader();
+    return {
+        async read() {
+            const { value, done } = await reader.read();
+            return { done, value: done ? "" : decoder.decode(value, { stream: true }) };
+        },
+        cancel: () => reader.cancel(),
+        releaseLock: () => reader.releaseLock(),
+    };
+}
+/**
  * Decode an `text/event-stream` body into a stream of parsed JSON chunks.
  * Stops at the `[DONE]` sentinel. Lines that don't start with `data: ` are
  * ignored (keep-alive comments, etc.).
  */
 async function* parseSSE(body, signal) {
-    const decoder = new TextDecoder();
-    const reader = body.getReader();
+    const reader = textReader(body);
     let buffer = "";
     let finished = false;
     // fetch rejects the body on abort in browsers and Node, but not every
@@ -439,11 +469,13 @@ async function* parseSSE(body, signal) {
                 finished = true;
                 break;
             }
-            buffer += decoder.decode(value, { stream: true });
-            let nl;
-            while ((nl = buffer.indexOf("\n")) !== -1) {
-                const line = buffer.slice(0, nl).replace(/\r$/, "");
-                buffer = buffer.slice(nl + 1);
+            // All lines of a read are split at once: cutting each one off the
+            // front of the buffer is quadratic when a read brings the whole
+            // reply, as it does in a server function.
+            const lines = (buffer + value).split("\n");
+            buffer = lines.pop();
+            for (const raw of lines) {
+                const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
                 if (!line.startsWith("data: "))
                     continue;
                 const data = line.slice(6).trim();

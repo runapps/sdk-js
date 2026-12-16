@@ -949,9 +949,32 @@ function repairJSON(s) {
   }
   return out.replace(/,\s*([}\]])/g, "$1");
 }
-async function* parseSSE(body, signal) {
+function textReader(body) {
+  if (typeof body.readAllText === "function") {
+    let sent = false;
+    return {
+      async read() {
+        if (sent) return { done: true, value: "" };
+        sent = true;
+        return { done: false, value: await body.readAllText() };
+      },
+      cancel: () => body.cancel(),
+      releaseLock: () => void 0
+    };
+  }
   const decoder = new TextDecoder();
   const reader = body.getReader();
+  return {
+    async read() {
+      const { value, done: done2 } = await reader.read();
+      return { done: done2, value: done2 ? "" : decoder.decode(value, { stream: true }) };
+    },
+    cancel: () => reader.cancel(),
+    releaseLock: () => reader.releaseLock()
+  };
+}
+async function* parseSSE(body, signal) {
+  const reader = textReader(body);
   let buffer = "";
   let finished = false;
   const aborted = new Promise((_, reject) => {
@@ -968,11 +991,10 @@ async function* parseSSE(body, signal) {
         finished = true;
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
-      let nl;
-      while ((nl = buffer.indexOf("\n")) !== -1) {
-        const line = buffer.slice(0, nl).replace(/\r$/, "");
-        buffer = buffer.slice(nl + 1);
+      const lines = (buffer + value).split("\n");
+      buffer = lines.pop();
+      for (const raw of lines) {
+        const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
         if (!line.startsWith("data: ")) continue;
         const data = line.slice(6).trim();
         if (data === "[DONE]") {
@@ -3747,7 +3769,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.34.0";
+var SDK_VERSION = "0.34.1";
 
 // src/report.ts
 var KEEP = 20;

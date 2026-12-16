@@ -71,3 +71,27 @@ test("stream — normal chunks still stream through untouched", async () => {
   }
   assert.equal(out.join(""), "An API");
 });
+
+// A read may bring half a line, many lines, or the whole reply; a server
+// function's sandbox hands the body over as text (readAllText).
+test("stream — every chunk arrives however the body is cut", async () => {
+  const body = ': keep-alive\r\n\r\ndata: {"choices":[{"delta":{"content":"分"}}]}\r\n\r\n' +
+    'data: {"choices":[{"delta":{"content":"镜🎬"}}]}\n\ndata: [DONE]\n\ndata: {"choices":[{"delta":{"content":"no"}}]}\n\n';
+  const read = async (fetch) => {
+    let s = "";
+    for await (const c of new RunJobs({ apiKey: "gw-test", fetch }).chat.stream({ messages: [{ role: "user", content: "hi" }] })) s += c.choices[0].delta.content;
+    return s;
+  };
+  const bytes = new TextEncoder().encode(body);
+  for (const size of [1, 3, 7, 50, bytes.length]) {
+    assert.equal(await read(async () => new Response(new ReadableStream({
+      start(c) { for (let i = 0; i < bytes.length; i += size) c.enqueue(bytes.slice(i, i + size)); c.close(); },
+    }), { status: 200, headers: { "Content-Type": "text/event-stream" } })), "分镜🎬", `reads of ${size} bytes`);
+  }
+  let cancelled = false;
+  assert.equal(await read(async () => ({
+    ok: true, status: 200, headers: new Headers({ "Content-Type": "text/event-stream" }),
+    body: { readAllText: async () => body, getReader() { throw new Error("read as bytes"); }, async cancel() { cancelled = true; } },
+  })), "分镜🎬");
+  assert.equal(cancelled, false);
+});

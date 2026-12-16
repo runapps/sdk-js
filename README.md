@@ -703,11 +703,13 @@ A **webhook** is a route with `"auth": "none"`. Check the sender yourself with `
 
 Running a function is free; only what it uses is charged (models, platform tools, file writes past the free allowance). A call may spend up to `max_cost` dollars (2 by default, 20 at most). Everything you pay for, schedules and anonymous routes together, stops at `daily_budget` dollars per UTC day (2 by default, 50 at most), so a stranger hammering a public route cannot spend more than that.
 
-**The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web`, `shared` and `assets`. Three things differ from a page:
+**The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web`, `shared` and `assets`. What differs from a page:
 
 - **Media comes as links, not bytes.** An image (`data[0].url`), a speech clip (`result.url`; there is no `result.data` in a function) or a finished video (`video_url`) reaches the function as a link. Keep it with `client.files.putFromURL(path, link)`, or return `fetch(link)` from a route; `(await fetch(link)).arrayBuffer()` reads it when the function really needs the bytes (4 MB at most). Model results are temporary, and a link the platform gave a function means nothing once the call has ended.
 - **Waiting costs nothing.** `client.video.wait(id)` and the async image and audio calls are one `await`, however long they take.
-- **`chat.stream` arrives whole**, not token by token. To stream a model's reply to a page, return the request itself from a route: `return fetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }) })`. The page then gets each event as the model writes it.
+- **A long reply: `chat.create`.** Await it like anything else. The model may take up to 30 minutes to write its answer, and the wait costs nothing. Past that the request fails with an `APIError` whose `statusCode` is 504 and whose message names `upstream_timeout`: split the work into smaller requests.
+- **`chat.stream` arrives whole**, not token by token, so in a function it is never quicker than `chat.create`.
+- **To show a reply as it is written, return the stream from a route**: `return fetch("/v1/chat/completions", { method: "POST", body: JSON.stringify({ ...body, stream: true }) })`. The page gets each event as the model writes it, for up to 30 minutes. A route must return within 60 seconds (30 for an anonymous request), so one that waits for a whole long reply instead fails; a returned stream may go on past that. For a long job with no one watching, call a function (`client.server.call`, two hours) or start a [durable run](#durable-runs).
 
 `fetch` with a path (`/v1/…`) is a platform request as the same identity. With a full URL it is an outside request; private network addresses are refused.
 
@@ -768,7 +770,7 @@ export default async function (req, ctx) {
 
 Code outside `step.do` works as in any call, and its requests are kept too; steps are what the page sees, and what can be retried. The rules of [how it runs](#server-functions) still hold: take the same path every time. The platform also checks it: a run that makes a different request than it made before ends with the code `nondeterminism`, naming the request.
 
-A platform request that fails with 502, 503, 504 or 429 is asked again three times before the function sees it. When the user's balance runs out, or the run reaches its spending limit, it **pauses** instead of failing: nothing is lost, and it goes on with `resume()` (for up to 3 days).
+A platform request that fails with 502, 503, 504 or 429 is asked again three times before the function sees it. A model that did not answer within its 30 minutes (a 504 naming `upstream_timeout`) is not: it would take as long, and may cost, again. When the user's balance runs out, or the run reaches its spending limit, it **pauses** instead of failing: nothing is lost, and it goes on with `resume()` (for up to 3 days).
 
 The user can pause a run too, with `pause()`, as in Cloudflare Workflows: nothing is interrupted — the request or step in hand finishes (status `waitingForPause`), a sleep or a wait goes on counting — and the run stands still before its next request (`paused`, reason `user`), spending nothing, until `resume()`. It stays paused across restarts, for as long as its `max_time` lasts; nobody is reminded of a pause the user chose.
 
