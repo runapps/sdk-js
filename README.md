@@ -15,11 +15,7 @@ Both use the base URL `https://www.runapps.ai` and the same OpenAI-compatible AP
 
 ## Install
 
-```bash
-npm i @runappsai/sdk
-```
-
-Or load it with a script tag, which defines the global `RunApps`:
+Load the SDK with a script tag in the page's `<head>`, before your own scripts. It defines the global `RunApps`:
 
 ```html
 <script src="https://www.runapps.ai/sdk/latest.js"></script>
@@ -28,7 +24,29 @@ Or load it with a script tag, which defines the global `RunApps`:
 </script>
 ```
 
-No runtime dependencies. Runs in browsers, Node 18+, Deno and Bun.
+That is the only way to run it: every app uses the same, newest SDK, and a fix reaches your app without a rebuild. New releases keep working with code written for older ones. A bundle that carries its own copy of the SDK, or names a fixed version, is refused when you upload it.
+
+**With TypeScript, or a bundler.** Install the types from this repository:
+
+```bash
+npm i -D github:runapps/sdk-js
+```
+
+and import as usual. The package holds the types and the names, no code: what you import is the script tag's `RunApps`, so nothing of the SDK ends up in your build.
+
+```ts
+import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
+```
+
+- The script tag is still needed. Without it the first use throws an error that says so.
+- Run the same install command again for the newest types.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.35.0.tgz` is the same package.
+- Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
+- In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
+
+**In Node 18+, Deno or Bun** there is no page, so load the script first; see [From your own code](#from-your-own-code).
+
+The package on npm is no longer updated.
 
 ## Build an app
 
@@ -167,6 +185,7 @@ Users find public apps in the library and open them at `<slug>.runapps.dev`. The
 Create a key on the dashboard's **API Keys** page.
 
 ```ts
+import "@runappsai/sdk/node";              // loads https://www.runapps.ai/sdk/latest.js
 import { RunApps } from "@runappsai/sdk";
 
 const client = new RunApps({ apiKey: "rk_…" });

@@ -1,7 +1,7 @@
 {
   "name": "@runappsai/sdk",
   "version": "0.35.0",
-  "description": "JavaScript / TypeScript client for the RunApps AI Gateway",
+  "description": "Types for the RunApps SDK. The code itself is loaded by the page: https://www.runapps.ai/sdk/latest.js",
   "license": "MIT",
   "author": "RunApps",
   "homepage": "https://github.com/runapps/sdk-js",
@@ -12,49 +12,23 @@
   "bugs": {
     "url": "https://github.com/runapps/sdk-js/issues"
   },
-  "keywords": [
-    "runapps",
-    "ai",
-    "llm",
-    "gateway",
-    "sdk",
-    "openai-compatible"
-  ],
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "unpkg": "./dist/sdk.umd.js",
-  "jsdelivr": "./dist/sdk.umd.js",
+  "main": "./index.js",
+  "types": "./index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "types": "./index.d.ts",
+      "default": "./index.js"
     },
-    "./browser": "./dist/sdk.umd.js"
+    "./global": {
+      "types": "./global.d.ts"
+    },
+    "./node": {
+      "types": "./node.d.ts",
+      "default": "./node.js"
+    },
+    "./package.json": "./package.json"
   },
-  "files": [
-    "dist",
-    "src",
-    "README.md",
-    "LICENSE"
-  ],
-  "scripts": {
-    "build": "tsc -p tsconfig.json && tsup",
-    "clean": "rm -rf dist",
-    "prepare": "tsc -p tsconfig.json",
-    "prepublishOnly": "npm run clean && npm run build",
-    "test": "npm run build && node --test tests/*.test.mjs",
-    "release:cdn": "bash scripts/publish-cdn.sh"
-  },
-  "devDependencies": {
-    "@types/node": "^20.0.0",
-    "fake-indexeddb": "^6.2.5",
-    "tsup": "^8.5.1",
-    "typescript": "^5.5.0"
-  }
+  "sideEffects": false,
+  "private": true
 }

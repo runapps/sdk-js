@@ -12,6 +12,7 @@
 // RUNAPPS_TTS_MODEL (default "Doubao TTS 2.0 Streaming").
 
 import { writeFileSync } from "node:fs";
+import "@runappsai/sdk/node"; // loads the SDK; there is no page to do it
 import { RunApps, base64ToBytes } from "@runappsai/sdk";
 
 const [question = "用三句话介绍一下你自己。", output = "reply.wav"] = process.argv.slice(2);

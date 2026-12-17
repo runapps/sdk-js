@@ -11,6 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import "@runappsai/sdk/node"; // loads the SDK; there is no page to do it
 import { RunApps } from "@runappsai/sdk";
 
 const source = process.argv[2];

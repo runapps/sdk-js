@@ -17,6 +17,7 @@
 // https://www.runapps.ai), RUNAPPS_ASR_MODEL (default "Doubao ASR 2.0 Streaming").
 
 import { readFileSync } from "node:fs";
+import "@runappsai/sdk/node"; // loads the SDK; there is no page to do it
 import { RunApps } from "@runappsai/sdk";
 
 const [input, hotwords] = process.argv.slice(2);

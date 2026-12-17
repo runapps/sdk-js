@@ -11,6 +11,7 @@
 // https://www.runapps.ai), RUNAPPS_REALTIME_MODEL (default "Doubao Realtime Voice").
 
 import { readFileSync, writeFileSync } from "node:fs";
+import "@runappsai/sdk/node"; // loads the SDK; there is no page to do it
 import { RunApps, base64ToBytes } from "@runappsai/sdk";
 
 const [input, output = "reply.wav"] = process.argv.slice(2);
