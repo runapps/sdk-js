@@ -157,7 +157,14 @@
           "description": "Text models: what a message may hold."
         },
         "tools": { "type": "boolean", "default": false, "description": "Text models: it can call tools." },
-        "thinking": { "type": "boolean", "default": false, "description": "Text models: it thinks before it answers." },
+        "thinking": { "type": "boolean", "default": false, "description": "Text models: it thinks before it answers. Apps can then set reasoning_effort, unless input_schema says what a request may hold." },
+        "thinking_levels": {
+          "type": "array",
+          "items": { "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] },
+          "uniqueItems": true,
+          "default": ["none", "low", "medium", "high"],
+          "description": "Text models that think: the values of reasoning_effort they take. none answers without thinking."
+        },
         "params": {
           "type": "object",
           "description": "Added to a request that does not say them, such as {\"top_p\": 0.9}."

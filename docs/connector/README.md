@@ -115,7 +115,8 @@ This is not the [declaration](declaration.md#the-declaration) that a bridge answ
 | `input_schema`, `capability_tags` | | What a request may say and what the model can do, as in [a declaration](declaration.md#parameters) |
 | `context`, `max_output` | text | The context window and the longest reply, in tokens |
 | `input` | text | `["text"]` (default) or `["text", "image"]` |
-| `tools`, `thinking` | text | `true` when it can call tools, when it thinks first |
+| `tools`, `thinking` | text | `true` when it can call tools, when it thinks first. One that thinks is offered with `reasoning_effort` |
+| `thinking_levels` | text | The values of `reasoning_effort` it takes, out of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. Default `["none", "low", "medium", "high"]`. Filled in for Ollama and llama.cpp |
 | `params` | | Added to a request that does not say them: `{"top_p": 0.9}` |
 | `extra_body` | | Put into every request, whatever it says |
 

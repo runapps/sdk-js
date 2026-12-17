@@ -131,6 +131,7 @@ Apps find a model by what it can do. RunApps reads most of it from the schema: a
 
 | Capability | Tags |
 |---|---|
+| `text` | `vision`, `reasoning`. A model with `reasoning` and no schema is offered with `reasoning_effort`: `none`, `low`, `medium`, `high` |
 | `image_generation` | `upscale`, `subtitle_removal` |
 | `video_generation` | `video_upscale`, `video_edit`, `video_extend`, `video_depth`, `video_subtitle_removal` |
 | `text_to_speech` | `music`, `separation`, `emotion`, `multi_voice`, `voice_design` |
@@ -173,7 +174,7 @@ Otherwise answer it whole:
   "usage": { "prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16 } }
 ```
 
-`usage` is shown in the statistics; leave it out when you do not know it. Thinking goes into `reasoning_content`, next to `content`. A server that cannot stream may answer a streamed call whole.
+`usage` is shown in the statistics; leave it out when you do not know it. Thinking goes into `reasoning_content` (or `reasoning`, as Ollama and vLLM call it), next to `content`. A server that cannot stream may answer a streamed call whole.
 
 ### `image_generation`: `POST /v1/images/generations`
 
