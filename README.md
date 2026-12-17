@@ -357,6 +357,18 @@ try {
 
 Paths are at most 900 bytes, and a single file is at most 200 MB.
 
+**Large uploads.** `put` takes `onProgress` to show how far an upload is, and `signal` to stop it:
+
+```ts
+const stop = new AbortController();
+await client.files.put("takes/raw.mp4", file, {
+  onProgress: ({ loaded, total }) => bar.style.width = `${(loaded / total) * 100}%`,
+  signal: stop.signal,
+});
+```
+
+Where the platform has storage near the user (mainland China today), a file of 1 MB or more goes from the page straight to it and is usable as soon as it has arrived; the platform makes its other copies afterwards. Nothing changes for your code: the answer, the conditions and the price are the same, and when that storage cannot be reached the file goes through the platform's server. If your page sets a Content-Security-Policy, `connect-src` must allow `https://*.aliyuncs.com`, or every upload takes the longer way. An upload to that storage whose connection breaks is tried again by itself, and the progress then starts over — unless the page has begun a later write of the same file, so old content never replaces new. A write through the server is sent once: when it fails, `put` throws and your app decides.
+
 **Deleting a folder.** `deleteDir(path)` deletes one folder and everything under it, and nothing beside it: `deleteDir("tmp")` takes `tmp/a.txt` and `tmp/x/y.png`, never `tmp-old/…` or `tmp.txt`. It refuses the app's root (`""`, `"/"`, `"."`) and any path with `..` before a request is made, and a folder that does not exist deletes nothing. Nothing deleted can be brought back, so ask the user first; `dryRun: true` deletes nothing and answers how much it would be:
 
 ```ts

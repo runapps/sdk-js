@@ -290,6 +290,7 @@ export type {
   FileToken,
   FileTokenStats,
 } from "./files.js";
+export type { UploadProgress, OnUploadProgress } from "./upload.js";
 
 // Embeddings
 export type {

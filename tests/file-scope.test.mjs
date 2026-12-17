@@ -10,9 +10,9 @@
 // response was enough for app A to read app B's index and then persist
 // it as its own.
 //
-// Two independent guards, one test each:
-//   1. every request is issued with `cache: "no-store"`
-//   2. a client with `project` set puts the project in the URL
+// The gateway marks every such answer no-store. What the client adds: a
+// client with `project` set puts the project in the URL, and with a
+// per-user base the user too.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -56,7 +56,6 @@ test("file calls move to the per-user base the gateway names", async () => {
   assert.equal(probes, 1, "the base is asked for once per user");
   assert.equal(calls[0].url, "https://files.example.test/u/abc123def456/p/videomaker/files");
   assert.equal(calls[1].url, "https://files.example.test/u/abc123def456/p/videomaker/files/projects/index.json");
-  for (const { init } of calls) assert.equal(init.cache, "no-store");
 });
 
 test("filesBase: false keeps the classic paths", async () => {
@@ -76,7 +75,9 @@ test("filesBase: false keeps the classic paths", async () => {
   assert.equal(calls[0].url, "https://example.test/v1/p/videomaker/files");
 });
 
-test("file requests are issued with cache: no-store", async () => {
+// With `cache: "no-store"` Chrome never reuses a CORS preflight, so every
+// request of an app on its own address cost two round trips (until 0.35).
+test("requests leave the browser's preflight cache in use", async () => {
   const calls = [];
   const client = new RunJobs({
     apiKey: "gw-test",
@@ -90,7 +91,7 @@ test("file requests are issued with cache: no-store", async () => {
 
   assert.equal(calls.length, 3);
   for (const { url, init } of calls) {
-    assert.equal(init.cache, "no-store", `no-store missing for ${url}`);
+    assert.equal(init.cache, undefined, `cache set for ${url}`);
   }
 });
 

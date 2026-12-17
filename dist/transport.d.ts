@@ -1,4 +1,5 @@
 import { APIError } from "./errors.js";
+import { type OnUploadProgress } from "./upload.js";
 /**
  * Internal — shared HTTP transport used by every service. Not part of the
  * public API; do not import from outside `src/`.
@@ -47,6 +48,7 @@ export declare class Transport {
     private readonly onUnauthorized;
     private readonly peekToken;
     private readonly fetchImpl;
+    private readonly nativeFetch;
     constructor(opts: TransportOptions);
     /** Absolute URLs pass through; paths are joined to the base. The files
      *  service uses this to send file calls to the files host. */
@@ -66,22 +68,15 @@ export declare class Transport {
      * `onUnauthorized()` (giving the caller a chance to invalidate cached
      * auth state) then retries once with a fresh init.  No retry if
      * `onUnauthorized` is absent or already retried.
+     *
+     * Requests do not set `cache`: whose answer it is lives in the
+     * Authorization header, and the gateway marks every such answer
+     * `no-store` or `Vary: Authorization`, so the browser keeps none for
+     * someone else. Asking for `no-store` here as well (until 0.35) also
+     * made Chrome forget its CORS preflights: every request of an app on
+     * its own address then cost two round trips.
      */
     private fetchWithAuthRetry;
-    /**
-     * Every request goes out uncacheable.
-     *
-     * Our identity lives in the Authorization header, never in the URL — so
-     * two different apps calling e.g. `/v1/files/projects/index.json` hit the
-     * *same* URL with different tokens.  The browser's HTTP cache doesn't key
-     * on request headers, and it is partitioned by the top-level registrable
-     * domain, which every `*.runapps.dev` bundle shares.  One cacheable
-     * response was therefore enough for app A to read app B's file and then
-     * save it back as its own.  The server no longer marks these cacheable;
-     * this is the client-side half of that fix, and it also protects bundles
-     * pinned to an older backend.
-     */
-    private buildInit;
     /** POST JSON body; parse JSON response. */
     postJSON<T>(path: string, body: unknown, init?: {
         signal?: AbortSignal;
@@ -151,7 +146,14 @@ export declare class Transport {
         signal?: AbortSignal;
         parse?: "json" | "none";
         keepalive?: boolean;
+        onProgress?: OnUploadProgress;
     }): Promise<T>;
+    /** PUT to a signed address somewhere else: no credential of ours goes
+     *  with it. A connection that stops moving is given up on. */
+    putSigned(url: string, blob: Blob, headers: Record<string, string>, opts?: {
+        signal?: AbortSignal;
+        onProgress?: OnUploadProgress;
+    }): Promise<Response>;
     /** DELETE path; parse JSON response (or no body). */
     deletePath<T>(path: string, init?: {
         signal?: AbortSignal;
@@ -169,14 +171,16 @@ export declare class Transport {
     private authHeaders;
     private parseError;
 }
-/** The server's clock from a Date header, as ms since epoch. */
 /**
  * The bare ETag value. A CDN that compresses the response marks the
  * ETag weak (`W/"…"`); the value is still the object's, and it is what
  * `If-Match` must carry on the next write.
  */
 export declare function cleanETag(raw: string | null | undefined): string;
+/** The server's clock from a Date header, as ms since epoch. */
 export declare function parseServerDate(h: string | null): number | undefined;
+/** A body that can be read once, so sent once. */
+export declare function isStream(body: BodyInit): boolean;
 /** The byte length of a PUT body when it is known up front; undefined for
  *  streams and forms, which the browser frames itself. */
 export declare function bodyByteLength(body: BodyInit): number | undefined;

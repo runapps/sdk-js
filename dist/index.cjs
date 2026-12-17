@@ -123,6 +123,118 @@ var APIError = class extends Error {
   }
 };
 
+// src/upload.ts
+var STALL_MS = 3e4;
+var ANSWER_MS = 12e4;
+function canReportUpload() {
+  return typeof XMLHttpRequest !== "undefined";
+}
+function abortError(signal) {
+  return signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+function xhrPut(url, init, onProgress, stall = false) {
+  return new Promise((resolve, reject) => {
+    if (init.signal?.aborted) return reject(abortError(init.signal));
+    const xhr = new XMLHttpRequest();
+    let timer;
+    const watch = (ms) => {
+      if (!stall) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        finish();
+        xhr.abort();
+        reject(new TypeError("upload stalled"));
+      }, ms);
+    };
+    const onAbort = () => {
+      finish();
+      xhr.abort();
+      reject(abortError(init.signal));
+    };
+    const finish = () => {
+      clearTimeout(timer);
+      init.signal?.removeEventListener("abort", onAbort);
+    };
+    xhr.open("PUT", url);
+    for (const [k, v] of Object.entries(init.headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      watch(STALL_MS);
+      report(onProgress, e.loaded, e.total);
+    };
+    xhr.upload.onload = () => watch(ANSWER_MS);
+    xhr.onload = () => {
+      finish();
+      const headers = new Headers();
+      for (const line of xhr.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const i = line.indexOf(":");
+        if (i > 0) headers.append(line.slice(0, i).trim(), line.slice(i + 1).trim());
+      }
+      const empty = xhr.status === 204 || xhr.status === 205 || xhr.status === 304;
+      resolve(new Response(empty ? null : xhr.responseText, { status: xhr.status, statusText: xhr.statusText, headers }));
+    };
+    xhr.onerror = () => {
+      finish();
+      reject(new TypeError("Failed to fetch"));
+    };
+    init.signal?.addEventListener("abort", onAbort, { once: true });
+    watch(STALL_MS);
+    xhr.send(init.body);
+  });
+}
+function report(cb, loaded, total) {
+  if (!cb) return;
+  try {
+    cb({ loaded, total });
+  } catch (e) {
+    console.error("[runapps] onProgress threw", e);
+  }
+}
+function isTransient(e) {
+  if (e instanceof APIError) return e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504;
+  return e instanceof TypeError;
+}
+async function retryTransient(fn, waits, signal, goOn = () => true) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= waits.length || signal?.aborted || !isTransient(e)) throw e;
+      await new Promise((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(t);
+          reject(abortError(signal));
+        };
+        const t = setTimeout(() => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        }, waits[i]);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      if (!goOn()) throw e;
+    }
+  }
+}
+var latest = /* @__PURE__ */ new Map();
+var turns = 0;
+var WriteTurn = class {
+  constructor(file) {
+    __publicField(this, "file", file);
+    __publicField(this, "n", ++turns);
+    latest.set(file, this.n);
+  }
+  /** No later write of the file has begun. */
+  newest() {
+    return latest.get(this.file) === this.n;
+  }
+  end() {
+    if (this.newest()) latest.delete(this.file);
+  }
+  /** Every file whose name begins with `prefix` was written or removed. */
+  static passUnder(prefix) {
+    for (const f of latest.keys()) if (f.startsWith(prefix)) latest.delete(f);
+  }
+};
+
 // src/transport.ts
 var Transport = class {
   constructor(opts) {
@@ -132,6 +244,7 @@ var Transport = class {
     __publicField(this, "onUnauthorized");
     __publicField(this, "peekToken");
     __publicField(this, "fetchImpl");
+    __publicField(this, "nativeFetch");
     if (!opts.apiKey && !opts.apiKeyResolver) {
       throw new Error(
         "RunApps: pass either `apiKey` or `apiKeyResolver` when constructing the client"
@@ -143,6 +256,7 @@ var Transport = class {
     this.onUnauthorized = opts.onUnauthorized;
     this.peekToken = opts.peekToken;
     this.fetchImpl = opts.fetchImpl ?? fetch.bind(globalThis);
+    this.nativeFetch = !opts.fetchImpl;
   }
   /** Absolute URLs pass through; paths are joined to the base. The files
    *  service uses this to send file calls to the files host. */
@@ -175,35 +289,25 @@ var Transport = class {
    * `onUnauthorized()` (giving the caller a chance to invalidate cached
    * auth state) then retries once with a fresh init.  No retry if
    * `onUnauthorized` is absent or already retried.
+   *
+   * Requests do not set `cache`: whose answer it is lives in the
+   * Authorization header, and the gateway marks every such answer
+   * `no-store` or `Vary: Authorization`, so the browser keeps none for
+   * someone else. Asking for `no-store` here as well (until 0.35) also
+   * made Chrome forget its CORS preflights: every request of an app on
+   * its own address then cost two round trips.
    */
-  async fetchWithAuthRetry(path, build) {
+  async fetchWithAuthRetry(path, build, send = this.fetchImpl) {
     const url = this.resolve(path);
-    let resp = await this.fetchImpl(url, await this.buildInit(build));
+    let resp = await send(url, await build());
     if (resp.status !== 401 || !this.onUnauthorized) return resp;
     try {
       await this.onUnauthorized();
     } catch {
       return resp;
     }
-    resp = await this.fetchImpl(url, await this.buildInit(build));
+    resp = await send(url, await build());
     return resp;
-  }
-  /**
-   * Every request goes out uncacheable.
-   *
-   * Our identity lives in the Authorization header, never in the URL — so
-   * two different apps calling e.g. `/v1/files/projects/index.json` hit the
-   * *same* URL with different tokens.  The browser's HTTP cache doesn't key
-   * on request headers, and it is partitioned by the top-level registrable
-   * domain, which every `*.runapps.dev` bundle shares.  One cacheable
-   * response was therefore enough for app A to read app B's file and then
-   * save it back as its own.  The server no longer marks these cacheable;
-   * this is the client-side half of that fix, and it also protects bundles
-   * pinned to an older backend.
-   */
-  async buildInit(build) {
-    const init = await build();
-    return init.cache ? init : { ...init, cache: "no-store" };
   }
   /** POST JSON body; parse JSON response. */
   async postJSON(path, body, init) {
@@ -244,7 +348,6 @@ var Transport = class {
     }
     const resp = await this.fetchImpl(this.resolve(path), {
       method: "GET",
-      cache: "no-store",
       ...token ? { headers: { Authorization: `Bearer ${token}` } } : {},
       ...init?.signal ? { signal: init.signal } : {}
     });
@@ -346,6 +449,7 @@ var Transport = class {
   }
   /** PUT raw bytes with caller-supplied content type and headers. */
   async putBytes(path, body, opts) {
+    const send = opts?.onProgress && this.nativeFetch && canReportUpload() && !isStream(body) ? (url, init) => xhrPut(url, { headers: init.headers, body, signal: init.signal }, opts.onProgress) : void 0;
     const resp = await this.fetchWithAuthRetry(path, async () => {
       const headers = {
         ...await this.authHeaders(),
@@ -361,10 +465,20 @@ var Transport = class {
         signal: opts?.signal,
         ...opts?.keepalive ? { keepalive: true } : {}
       };
-    });
+    }, send);
     if (!resp.ok) throw await this.parseError(resp);
+    const total = opts?.onProgress ? bodyByteLength(body) : void 0;
+    if (total !== void 0) report(opts?.onProgress, total, total);
     if (opts?.parse === "none") return void 0;
     return await resp.json();
+  }
+  /** PUT to a signed address somewhere else: no credential of ours goes
+   *  with it. A connection that stops moving is given up on. */
+  async putSigned(url, blob, headers, opts) {
+    if (this.nativeFetch && canReportUpload()) {
+      return xhrPut(url, { headers, body: blob, signal: opts?.signal }, opts?.onProgress, true);
+    }
+    return this.fetchImpl(url, { method: "PUT", headers, body: blob, ...opts?.signal ? { signal: opts.signal } : {} });
   }
   /** DELETE path; parse JSON response (or no body). */
   async deletePath(path, init) {
@@ -423,6 +537,9 @@ function parseServerDate(h) {
   if (!h) return void 0;
   const t = Date.parse(h);
   return Number.isNaN(t) ? void 0 : t;
+}
+function isStream(body) {
+  return typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
 }
 function bodyByteLength(body) {
   if (typeof body === "string") {
@@ -1886,7 +2003,7 @@ var DEFAULT_POLL_RETRY = {
   maxFailingMs: 6e4,
   maxRetryAfterMs: 3e4
 };
-function isTransient(e) {
+function isTransient2(e) {
   if (e instanceof APIError) return e.statusCode >= 500 || e.statusCode === 429;
   if (e instanceof Error && e.name === "AbortError") return false;
   return e instanceof TypeError;
@@ -1895,14 +2012,14 @@ async function pollWithRetry(jobId, poll, signal, opts = DEFAULT_POLL_RETRY) {
   let failures = 0;
   let failingSince = 0;
   for (; ; ) {
-    if (signal?.aborted) throw abortError(signal);
+    if (signal?.aborted) throw abortError2(signal);
     try {
       return await poll();
     } catch (e) {
       if (signal?.aborted || e instanceof Error && e.name === "AbortError") throw e;
       failures++;
       if (failures === 1) failingSince = Date.now();
-      if (!isTransient(e) || failures >= opts.maxFailures || Date.now() - failingSince >= opts.maxFailingMs) {
+      if (!isTransient2(e) || failures >= opts.maxFailures || Date.now() - failingSince >= opts.maxFailingMs) {
         throw withJobId(e, jobId);
       }
       const ra = e instanceof APIError && e.statusCode === 429 ? e.retryAfter : void 0;
@@ -1920,13 +2037,13 @@ function withJobId(e, jobId) {
   }
   return e;
 }
-function abortError(signal) {
+function abortError2(signal) {
   return signal.reason ?? new DOMException("aborted", "AbortError");
 }
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(abortError(signal));
+      reject(abortError2(signal));
       return;
     }
     const timer = setTimeout(() => {
@@ -1935,7 +2052,7 @@ function sleep(ms, signal) {
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
-      reject(abortError(signal));
+      reject(abortError2(signal));
     };
     signal?.addEventListener("abort", onAbort, { once: true });
   });
@@ -2048,7 +2165,7 @@ var ImageService = class {
     const signal = init?.signal;
     const onProgress = init?.onProgress;
     let last = "";
-    const report = (j) => {
+    const report2 = (j) => {
       if (!onProgress || typeof j.progress !== "number") return;
       const p = { progress: j.progress };
       if (typeof j.eta_s === "number") p.eta_s = j.eta_s;
@@ -2062,12 +2179,12 @@ var ImageService = class {
       }
     };
     let current = await submit();
-    report(current);
+    report2(current);
     while (current.status !== "succeeded" && current.status !== "failed") {
       await sleep2(interval, signal);
       const id = current.id;
       current = await pollWithRetry(id, () => status(id), signal);
-      report(current);
+      report2(current);
     }
     if (current.status === "failed") {
       throw new Error(current.error ?? failure);
@@ -3142,7 +3259,7 @@ var VideoService = class {
     const interval = opts.pollIntervalMs ?? 1e3;
     const signal = opts.signal;
     let last = "";
-    const report = (j) => {
+    const report2 = (j) => {
       if (!opts.onProgress || !j.progress) return;
       const key = `${j.progress.done}/${j.progress.total}`;
       if (key === last) return;
@@ -3153,11 +3270,11 @@ var VideoService = class {
       }
     };
     let current = first ?? await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal);
-    report(current);
+    report2(current);
     while (current.status !== "succeeded" && current.status !== "failed") {
       await sleep4(interval, signal);
       current = await pollWithRetry(id, () => this.getFramesStatus(id, { signal }), signal);
-      report(current);
+      report2(current);
     }
     if (current.status === "failed") throw framesFailed(current);
     return {
@@ -3206,6 +3323,8 @@ function pathToURL(base, p) {
 function blobType(body) {
   return typeof Blob !== "undefined" && body instanceof Blob && body.type ? body.type : void 0;
 }
+var DIRECT_PAUSE_MS = 10 * 6e4;
+var COMMIT_MS = 3e4;
 var FilesService = class {
   constructor(transport, project, events, filesBase) {
     __publicField(this, "transport", transport);
@@ -3231,6 +3350,10 @@ var FilesService = class {
     __publicField(this, "project");
     __publicField(this, "filesBase");
     __publicField(this, "baseCache", null);
+    /** From this size files go straight to the storage near the user; 0 =
+     *  the gateway named none. */
+    __publicField(this, "directMin", 0);
+    __publicField(this, "directPausedUntil", 0);
     __publicField(this, "basePending", null);
     this.project = project;
     this.filesBase = filesBase;
@@ -3257,8 +3380,10 @@ var FilesService = class {
     if (!this.basePending) {
       this.basePending = (async () => {
         let base = this.legacyBase;
+        this.directMin = 0;
         try {
           const r = await this.transport.getJSON("/v1/files-base");
+          this.directMin = r?.direct?.min_size ?? 0;
           if (r && typeof r.base === "string" && /^https?:\/\//i.test(r.base)) base = r.base.replace(/\/+$/, "") + tail;
         } catch {
         }
@@ -3281,18 +3406,100 @@ var FilesService = class {
    * `body` accepts anything `fetch` accepts as a request body: Blob,
    * File, ArrayBuffer, ArrayBufferView, FormData (rare here),
    * ReadableStream, or a string.
+   *
+   * Where the platform has storage near the user, a large file goes
+   * straight there and is usable as soon as it has arrived; otherwise,
+   * and whenever that fails, it goes through the platform's server. The
+   * result is the same.
    */
   async put(path, body, opts) {
     const headers = {};
     if (opts?.ifNoneMatch) headers["If-None-Match"] = "*";
     if (opts?.ifMatch) headers["If-Match"] = `"${cleanETag(opts.ifMatch)}"`;
-    return this.run("files.put", async () => this.transport.putBytes(pathToURL(await this.base(), path), body, {
-      // A Blob knows its type; with neither, the gateway goes by the path.
-      contentType: opts?.contentType ?? blobType(body),
-      headers: Object.keys(headers).length ? headers : void 0,
-      signal: opts?.signal,
-      ...opts?.keepalive ? { keepalive: true } : {}
-    }));
+    const turn = this.turn(path);
+    return this.run("files.put", async () => {
+      const base = await this.base();
+      const direct = await this.putDirect(base, path, body, turn, opts);
+      if (direct) return direct;
+      return this.transport.putBytes(pathToURL(base, path), body, {
+        // A Blob knows its type; with neither, the gateway goes by the path.
+        contentType: opts?.contentType ?? blobType(body),
+        headers: Object.keys(headers).length ? headers : void 0,
+        signal: opts?.signal,
+        onProgress: opts?.onProgress,
+        ...opts?.keepalive ? { keepalive: true } : {}
+      });
+    }).finally(() => turn.end());
+  }
+  /** This write's place among the page's writes of the same file. */
+  turn(path) {
+    return new WriteTurn(this.fileName(path));
+  }
+  fileName(path) {
+    return this.legacyBase + "/" + path.replace(/^\/+/, "");
+  }
+  /** A write that is sent once: earlier ones are not sent again after it. */
+  supersede(...paths) {
+    for (const p of paths) this.turn(p).end();
+  }
+  /** The upload straight to the storage near the user. Null when there is
+   *  none for this file, or it could not be reached: the caller then
+   *  sends the file through the server. A write that is refused (no
+   *  balance, a condition that fails) throws, as it would there; so does
+   *  one that failed after a later write of the same file had begun. */
+  async putDirect(base, path, body, turn, opts) {
+    if (!this.directMin || opts?.keepalive || Date.now() < this.directPausedUntil) return null;
+    if (typeof body === "string" && body.length * 3 < this.directMin) return null;
+    const size = bodyByteLength(body);
+    if (size === void 0 || size < this.directMin) return null;
+    const contentType = opts?.contentType ?? blobType(body);
+    const signal = opts?.signal;
+    let up;
+    try {
+      up = (await this.transport.postJSON(base + "/upload", {
+        path: path.replace(/^\/+/, ""),
+        size,
+        ...contentType ? { content_type: contentType } : {},
+        ...opts?.ifNoneMatch ? { if_none_match: true } : {},
+        ...opts?.ifMatch ? { if_match: cleanETag(opts.ifMatch) } : {}
+      }, { signal })).upload;
+    } catch (e) {
+      if (e instanceof APIError && [400, 401, 402, 403, 409, 412, 413].includes(e.statusCode)) throw e;
+      if (signal?.aborted || !turn.newest()) throw e;
+      return null;
+    }
+    if (!up) return null;
+    const { url, headers, ticket } = up;
+    const blob = body instanceof Blob ? body : new Blob([body]);
+    try {
+      await retryTransient(async () => {
+        const resp = await this.transport.putSigned(url, blob, headers, { signal, onProgress: opts?.onProgress });
+        if (!resp.ok && resp.status !== 409) throw new APIError(resp.status, "error", "direct upload refused");
+      }, [1e3], signal, () => turn.newest());
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      this.directPausedUntil = Date.now() + DIRECT_PAUSE_MS;
+      if (!turn.newest()) throw e;
+      return null;
+    }
+    report(opts?.onProgress, size, size);
+    const until = Date.now() + COMMIT_MS;
+    try {
+      return await retryTransient(
+        () => this.transport.postJSON(base + "/upload/commit", { ticket }, { signal }),
+        [500, 1e3, 2e3, 4e3, 8e3],
+        signal,
+        () => turn.newest() && Date.now() < until
+      );
+    } catch (e) {
+      if (signal?.aborted || !turn.newest()) throw e;
+      if (e instanceof APIError && (e.statusCode === 410 || e.statusCode === 422)) return null;
+      if (!isTransient(e)) throw e;
+      this.directPausedUntil = Date.now() + DIRECT_PAUSE_MS;
+      const undone = e instanceof APIError && e.code === "store_unavailable";
+      if ((opts?.ifMatch || opts?.ifNoneMatch) && !undone) throw e;
+      return null;
+    }
   }
   /** Convenience: upload string content with sensible content-type. */
   async putString(path, content, opts) {
@@ -3372,6 +3579,7 @@ var FilesService = class {
   }
   /** Delete the object at `path`.  Idempotent. */
   async del(path, init) {
+    this.supersede(path);
     await this.run("files.del", async () => this.transport.deletePath(pathToURL(await this.base(), path), init));
   }
   /** List objects.  Pass an empty / omitted prefix for the root. */
@@ -3404,6 +3612,7 @@ var FilesService = class {
    *   client.files.deleteMany({ prefix: "logs/", dryRun: true })  // { deleted: 0, matched, bytes }
    */
   async deleteMany(opts, init) {
+    if (!opts.dryRun) WriteTurn.passUnder(this.fileName(opts.prefix ?? ""));
     return this.run("files.deleteMany", async () => this.transport.postJSON(
       await this.base() + "/delete",
       { prefix: opts.prefix ?? "", glob: opts.glob ?? "", ...opts.dryRun ? { dry_run: true } : {} },
@@ -3435,10 +3644,12 @@ var FilesService = class {
   }
   /** Atomic rename (copy + delete server-side). */
   async move(from, to, init) {
+    this.supersede(from, to);
     return this.run("files.move", async () => this.transport.postJSON(await this.base() + "/move", { from, to }, init));
   }
   /** Server-side copy. */
   async copy(from, to, init) {
+    this.supersede(to);
     return this.run("files.copy", async () => this.transport.postJSON(await this.base() + "/copy", { from, to }, init));
   }
   /**
@@ -3505,6 +3716,7 @@ var FilesService = class {
    * must be a public http(s) URL (private/loopback hosts rejected).
    */
   async putFromURL(path, srcURL, opts) {
+    this.supersede(path);
     return this.run("files.putFromURL", async () => this.transport.postJSON(
       await this.base() + "/put-url",
       {
@@ -3534,6 +3746,10 @@ var FilesService = class {
     return this.run("files.batch", () => this.batchRaw(ops, init));
   }
   async batchRaw(ops, init) {
+    for (const o of ops) {
+      if ("to" in o) this.supersede(o.from, o.to);
+      else if (o.op === "put_url" || o.op === "del") this.supersede(o.path);
+    }
     const chunkSize = 30;
     if (ops.length <= chunkSize) {
       const resp = await this.transport.postJSON(
@@ -3769,7 +3985,7 @@ var ActivityTracker = class {
 };
 
 // src/version.ts
-var SDK_VERSION = "0.34.1";
+var SDK_VERSION = "0.35.0";
 
 // src/report.ts
 var KEEP = 20;
@@ -5161,7 +5377,7 @@ function popoverCssForRect(rect) {
   return `${verticalAnchor};${horizontalAnchor}`;
 }
 function mountActivityBadge(opts) {
-  const { id, user, dashboardUrl, tracker, position, report, onSignOut } = opts;
+  const { id, user, dashboardUrl, tracker, position, report: report2, onSignOut } = opts;
   const corners = badgeCornerStyles(position);
   let currentPopoverCss = corners.popover;
   ensurePulseKeyframes();
@@ -5307,9 +5523,9 @@ function mountActivityBadge(opts) {
       popover = createPopover(user, dashboardUrl, currentPopoverCss, () => {
         closePopover();
         onSignOut();
-      }, report ? () => {
+      }, report2 ? () => {
         closePopover();
-        report.open();
+        report2.open();
       } : null);
       popover.addEventListener("mouseenter", cancelClose);
       popover.addEventListener("mouseleave", () => {
@@ -5474,7 +5690,7 @@ function mountActivityBadge(opts) {
   let seenChangeAt = void 0;
   const reconcile = () => {
     rafScheduled = false;
-    const troubled = !!report?.recorder.hasFreshError();
+    const troubled = !!report2?.recorder.hasFreshError();
     if (popoverOpen && popover) updateReportRow(popover, troubled);
     if (!tracker) {
       ring.style.opacity = "0";
@@ -5513,8 +5729,8 @@ function mountActivityBadge(opts) {
   if (tracker) {
     tracker.onChange(requestRedraw);
   }
-  if (report) {
-    report.recorder.onChange(() => {
+  if (report2) {
+    report2.recorder.onChange(() => {
       requestRedraw();
       window.setTimeout(requestRedraw, FRESH_ERROR_MS + 1e3);
     });

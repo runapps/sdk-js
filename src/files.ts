@@ -7,7 +7,9 @@
 // endpoints; the underlying token must be a project-bound resource
 // token (rrt_*) issued by the grant flow.
 
-import { cleanETag, type Transport } from "./transport.js";
+import { APIError } from "./errors.js";
+import { bodyByteLength, cleanETag, type Transport } from "./transport.js";
+import { isTransient, report, retryTransient, WriteTurn, type OnUploadProgress } from "./upload.js";
 import type { SDKEvents } from "./events.js";
 import { wrapEvents } from "./event-wrap.js";
 
@@ -55,6 +57,12 @@ export interface PutOptions {
    * small, last-moment writes.
    */
   keepalive?: boolean;
+  /**
+   * Called as the bytes go out, with how many of how many. In a browser;
+   * elsewhere once, at the end. The count starts over when a broken
+   * connection makes the upload start over.
+   */
+  onProgress?: OnUploadProgress;
   signal?: AbortSignal;
 }
 
@@ -183,6 +191,19 @@ function blobType(body: BodyInit): string | undefined {
   return typeof Blob !== "undefined" && body instanceof Blob && body.type ? body.type : undefined;
 }
 
+interface StartedUpload {
+  url: string;
+  headers: Record<string, string>;
+  ticket: string;
+}
+
+/** After a direct upload failed on the way, uploads go through the
+ *  server for this long. */
+const DIRECT_PAUSE_MS = 10 * 60_000;
+/** A commit that gets no answer is asked again for this long (a restart
+ *  of the server takes about ten seconds). */
+const COMMIT_MS = 30_000;
+
 export class FilesService {
   /**
    * URL prefix for every file call.
@@ -205,6 +226,10 @@ export class FilesService {
   private readonly project: string | undefined;
   private readonly filesBase: string | false | undefined;
   private baseCache: { fp: string; base: string } | null = null;
+  /** From this size files go straight to the storage near the user; 0 =
+   *  the gateway named none. */
+  private directMin = 0;
+  private directPausedUntil = 0;
   private basePending: Promise<string> | null = null;
 
   constructor(
@@ -246,8 +271,10 @@ export class FilesService {
     if (!this.basePending) {
       this.basePending = (async () => {
         let base = this.legacyBase;
+        this.directMin = 0;
         try {
-          const r = await this.transport.getJSON<{ base?: string }>("/v1/files-base");
+          const r = await this.transport.getJSON<{ base?: string; direct?: { min_size?: number } }>("/v1/files-base");
+          this.directMin = r?.direct?.min_size ?? 0;
           if (r && typeof r.base === "string" && /^https?:\/\//i.test(r.base)) base = r.base.replace(/\/+$/, "") + tail;
         } catch {
           // Older gateway or a transient failure: the classic path still works.
@@ -271,6 +298,11 @@ export class FilesService {
    * `body` accepts anything `fetch` accepts as a request body: Blob,
    * File, ArrayBuffer, ArrayBufferView, FormData (rare here),
    * ReadableStream, or a string.
+   *
+   * Where the platform has storage near the user, a large file goes
+   * straight there and is usable as soon as it has arrived; otherwise,
+   * and whenever that fails, it goes through the platform's server. The
+   * result is the same.
    */
   async put(
     path: string,
@@ -280,13 +312,103 @@ export class FilesService {
     const headers: Record<string, string> = {};
     if (opts?.ifNoneMatch) headers["If-None-Match"] = "*";
     if (opts?.ifMatch) headers["If-Match"] = `"${cleanETag(opts.ifMatch)}"`;
-    return this.run("files.put", async () => this.transport.putBytes<FileObject>(pathToURL(await this.base(), path), body, {
-      // A Blob knows its type; with neither, the gateway goes by the path.
-      contentType: opts?.contentType ?? blobType(body),
-      headers: Object.keys(headers).length ? headers : undefined,
-      signal: opts?.signal,
-      ...(opts?.keepalive ? { keepalive: true } : {}),
-    }));
+    const turn = this.turn(path);
+    return this.run("files.put", async () => {
+      const base = await this.base();
+      const direct = await this.putDirect(base, path, body, turn, opts);
+      if (direct) return direct;
+      // Sent once: an app that saves again after a failure would otherwise
+      // race its own older content.
+      return this.transport.putBytes<FileObject>(pathToURL(base, path), body, {
+        // A Blob knows its type; with neither, the gateway goes by the path.
+        contentType: opts?.contentType ?? blobType(body),
+        headers: Object.keys(headers).length ? headers : undefined,
+        signal: opts?.signal,
+        onProgress: opts?.onProgress,
+        ...(opts?.keepalive ? { keepalive: true } : {}),
+      });
+    }).finally(() => turn.end());
+  }
+
+  /** This write's place among the page's writes of the same file. */
+  private turn(path: string): WriteTurn {
+    return new WriteTurn(this.fileName(path));
+  }
+
+  private fileName(path: string): string {
+    return this.legacyBase + "/" + path.replace(/^\/+/, "");
+  }
+
+  /** A write that is sent once: earlier ones are not sent again after it. */
+  private supersede(...paths: string[]): void {
+    for (const p of paths) this.turn(p).end();
+  }
+
+  /** The upload straight to the storage near the user. Null when there is
+   *  none for this file, or it could not be reached: the caller then
+   *  sends the file through the server. A write that is refused (no
+   *  balance, a condition that fails) throws, as it would there; so does
+   *  one that failed after a later write of the same file had begun. */
+  private async putDirect(base: string, path: string, body: BodyInit, turn: WriteTurn, opts?: PutOptions): Promise<FileObject | null> {
+    if (!this.directMin || opts?.keepalive || Date.now() < this.directPausedUntil) return null;
+    if (typeof body === "string" && body.length * 3 < this.directMin) return null;
+    const size = bodyByteLength(body);
+    if (size === undefined || size < this.directMin) return null;
+
+    const contentType = opts?.contentType ?? blobType(body);
+    const signal = opts?.signal;
+    let up: StartedUpload | null;
+    try {
+      up = (await this.transport.postJSON<{ upload: StartedUpload | null }>(base + "/upload", {
+        path: path.replace(/^\/+/, ""),
+        size,
+        ...(contentType ? { content_type: contentType } : {}),
+        ...(opts?.ifNoneMatch ? { if_none_match: true } : {}),
+        ...(opts?.ifMatch ? { if_match: cleanETag(opts.ifMatch) } : {}),
+      }, { signal })).upload;
+    } catch (e) {
+      if (e instanceof APIError && [400, 401, 402, 403, 409, 412, 413].includes(e.statusCode)) throw e;
+      if (signal?.aborted || !turn.newest()) throw e;
+      return null;
+    }
+    if (!up) return null;
+
+    const { url, headers, ticket } = up;
+    const blob = body instanceof Blob ? body : new Blob([body as BlobPart]);
+    try {
+      await retryTransient(async () => {
+        const resp = await this.transport.putSigned(url, blob, headers, { signal, onProgress: opts?.onProgress });
+        // 409: the try before arrived and only its answer was lost. What
+        // is there is checked by the commit.
+        if (!resp.ok && resp.status !== 409) throw new APIError(resp.status, "error", "direct upload refused");
+      }, [1000], signal, () => turn.newest());
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      this.directPausedUntil = Date.now() + DIRECT_PAUSE_MS;
+      if (!turn.newest()) throw e;
+      return null;
+    }
+    report(opts?.onProgress, size, size);
+    const until = Date.now() + COMMIT_MS;
+    try {
+      // Sent twice it is done once, so it can be asked again.
+      return await retryTransient(
+        () => this.transport.postJSON<FileObject>(base + "/upload/commit", { ticket }, { signal }),
+        [500, 1000, 2000, 4000, 8000], signal, () => turn.newest() && Date.now() < until);
+    } catch (e) {
+      if (signal?.aborted || !turn.newest()) throw e;
+      // 410: the upload took longer than its ticket lasts. 422: the
+      // storage does not have it after all.
+      if (e instanceof APIError && (e.statusCode === 410 || e.statusCode === 422)) return null;
+      if (!isTransient(e)) throw e;
+      // The server cannot reach that storage, or we cannot reach the
+      // server. A conditional write goes again only when it is certain
+      // that the commit was not done: its own success would fail it.
+      this.directPausedUntil = Date.now() + DIRECT_PAUSE_MS;
+      const undone = e instanceof APIError && e.code === "store_unavailable";
+      if ((opts?.ifMatch || opts?.ifNoneMatch) && !undone) throw e;
+      return null;
+    }
   }
 
   /** Convenience: upload string content with sensible content-type. */
@@ -382,6 +504,7 @@ export class FilesService {
 
   /** Delete the object at `path`.  Idempotent. */
   async del(path: string, init?: { signal?: AbortSignal }): Promise<void> {
+    this.supersede(path);
     await this.run("files.del", async () => this.transport.deletePath<{ ok: boolean }>(pathToURL(await this.base(), path), init));
   }
 
@@ -419,6 +542,7 @@ export class FilesService {
     opts: { prefix?: string; glob?: string; dryRun?: boolean },
     init?: { signal?: AbortSignal },
   ): Promise<DeleteManyResult> {
+    if (!opts.dryRun) WriteTurn.passUnder(this.fileName(opts.prefix ?? ""));
     return this.run("files.deleteMany", async () => this.transport.postJSON<DeleteManyResult>(
       (await this.base()) + "/delete",
       { prefix: opts.prefix ?? "", glob: opts.glob ?? "", ...(opts.dryRun ? { dry_run: true } : {}) },
@@ -455,11 +579,13 @@ export class FilesService {
 
   /** Atomic rename (copy + delete server-side). */
   async move(from: string, to: string, init?: { signal?: AbortSignal }): Promise<FileObject> {
+    this.supersede(from, to);
     return this.run("files.move", async () => this.transport.postJSON<FileObject>((await this.base()) + "/move", { from, to }, init));
   }
 
   /** Server-side copy. */
   async copy(from: string, to: string, init?: { signal?: AbortSignal }): Promise<FileObject> {
+    this.supersede(to); // `from` stays as it is
     return this.run("files.copy", async () => this.transport.postJSON<FileObject>((await this.base()) + "/copy", { from, to }, init));
   }
 
@@ -535,6 +661,7 @@ export class FilesService {
     srcURL: string,
     opts?: PutFromURLOptions,
   ): Promise<FileObject> {
+    this.supersede(path);
     return this.run("files.putFromURL", async () => this.transport.postJSON<FileObject>(
       (await this.base()) + "/put-url",
       {
@@ -569,6 +696,10 @@ export class FilesService {
   }
 
   private async batchRaw(ops: BatchOp[], init?: { signal?: AbortSignal }): Promise<BatchResult[]> {
+    for (const o of ops) {
+      if ("to" in o) this.supersede(o.from, o.to);
+      else if (o.op === "put_url" || o.op === "del") this.supersede(o.path);
+    }
     const chunkSize = 30;
     if (ops.length <= chunkSize) {
       const resp = await this.transport.postJSON<{ results: BatchResult[] }>(

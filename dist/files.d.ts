@@ -1,4 +1,5 @@
 import { type Transport } from "./transport.js";
+import { type OnUploadProgress } from "./upload.js";
 import type { SDKEvents } from "./events.js";
 export interface FileObject {
     path: string;
@@ -41,6 +42,12 @@ export interface PutOptions {
      * small, last-moment writes.
      */
     keepalive?: boolean;
+    /**
+     * Called as the bytes go out, with how many of how many. In a browser;
+     * elsewhere once, at the end. The count starts over when a broken
+     * connection makes the upload start over.
+     */
+    onProgress?: OnUploadProgress;
     signal?: AbortSignal;
 }
 /** The bytes at a path together with the version they are. */
@@ -201,6 +208,10 @@ export declare class FilesService {
     private readonly project;
     private readonly filesBase;
     private baseCache;
+    /** From this size files go straight to the storage near the user; 0 =
+     *  the gateway named none. */
+    private directMin;
+    private directPausedUntil;
     private basePending;
     constructor(transport: Transport, project?: string, 
     /** When given, every call emits request:start / end / error so the
@@ -232,8 +243,24 @@ export declare class FilesService {
      * `body` accepts anything `fetch` accepts as a request body: Blob,
      * File, ArrayBuffer, ArrayBufferView, FormData (rare here),
      * ReadableStream, or a string.
+     *
+     * Where the platform has storage near the user, a large file goes
+     * straight there and is usable as soon as it has arrived; otherwise,
+     * and whenever that fails, it goes through the platform's server. The
+     * result is the same.
      */
     put(path: string, body: BodyInit, opts?: PutOptions): Promise<FileObject>;
+    /** This write's place among the page's writes of the same file. */
+    private turn;
+    private fileName;
+    /** A write that is sent once: earlier ones are not sent again after it. */
+    private supersede;
+    /** The upload straight to the storage near the user. Null when there is
+     *  none for this file, or it could not be reached: the caller then
+     *  sends the file through the server. A write that is refused (no
+     *  balance, a condition that fails) throws, as it would there; so does
+     *  one that failed after a later write of the same file had begun. */
+    private putDirect;
     /** Convenience: upload string content with sensible content-type. */
     putString(path: string, content: string, opts?: PutOptions): Promise<FileObject>;
     /**

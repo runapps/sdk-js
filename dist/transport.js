@@ -1,4 +1,5 @@
 import { APIError } from "./errors.js";
+import { canReportUpload, report, xhrPut } from "./upload.js";
 export class Transport {
     baseURL;
     apiKey;
@@ -6,6 +7,7 @@ export class Transport {
     onUnauthorized;
     peekToken;
     fetchImpl;
+    nativeFetch;
     constructor(opts) {
         if (!opts.apiKey && !opts.apiKeyResolver) {
             throw new Error("RunApps: pass either `apiKey` or `apiKeyResolver` when constructing the client");
@@ -22,6 +24,7 @@ export class Transport {
         // Caller-supplied `fetchImpl` is used as-is — they're responsible
         // for any binding their wrapper needs.
         this.fetchImpl = opts.fetchImpl ?? fetch.bind(globalThis);
+        this.nativeFetch = !opts.fetchImpl;
     }
     /** Absolute URLs pass through; paths are joined to the base. The files
      *  service uses this to send file calls to the files host. */
@@ -57,10 +60,17 @@ export class Transport {
      * `onUnauthorized()` (giving the caller a chance to invalidate cached
      * auth state) then retries once with a fresh init.  No retry if
      * `onUnauthorized` is absent or already retried.
+     *
+     * Requests do not set `cache`: whose answer it is lives in the
+     * Authorization header, and the gateway marks every such answer
+     * `no-store` or `Vary: Authorization`, so the browser keeps none for
+     * someone else. Asking for `no-store` here as well (until 0.35) also
+     * made Chrome forget its CORS preflights: every request of an app on
+     * its own address then cost two round trips.
      */
-    async fetchWithAuthRetry(path, build) {
+    async fetchWithAuthRetry(path, build, send = this.fetchImpl) {
         const url = this.resolve(path);
-        let resp = await this.fetchImpl(url, await this.buildInit(build));
+        let resp = await send(url, await build());
         if (resp.status !== 401 || !this.onUnauthorized)
             return resp;
         try {
@@ -70,25 +80,8 @@ export class Transport {
             // Hook bailed out — surface the original 401.
             return resp;
         }
-        resp = await this.fetchImpl(url, await this.buildInit(build));
+        resp = await send(url, await build());
         return resp;
-    }
-    /**
-     * Every request goes out uncacheable.
-     *
-     * Our identity lives in the Authorization header, never in the URL — so
-     * two different apps calling e.g. `/v1/files/projects/index.json` hit the
-     * *same* URL with different tokens.  The browser's HTTP cache doesn't key
-     * on request headers, and it is partitioned by the top-level registrable
-     * domain, which every `*.runapps.dev` bundle shares.  One cacheable
-     * response was therefore enough for app A to read app B's file and then
-     * save it back as its own.  The server no longer marks these cacheable;
-     * this is the client-side half of that fix, and it also protects bundles
-     * pinned to an older backend.
-     */
-    async buildInit(build) {
-        const init = await build();
-        return init.cache ? init : { ...init, cache: "no-store" };
     }
     /** POST JSON body; parse JSON response. */
     async postJSON(path, body, init) {
@@ -132,7 +125,6 @@ export class Transport {
         }
         const resp = await this.fetchImpl(this.resolve(path), {
             method: "GET",
-            cache: "no-store",
             ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
             ...(init?.signal ? { signal: init.signal } : {}),
         });
@@ -235,6 +227,9 @@ export class Transport {
     }
     /** PUT raw bytes with caller-supplied content type and headers. */
     async putBytes(path, body, opts) {
+        const send = opts?.onProgress && this.nativeFetch && canReportUpload() && !isStream(body)
+            ? (url, init) => xhrPut(url, { headers: init.headers, body, signal: init.signal }, opts.onProgress)
+            : undefined;
         const resp = await this.fetchWithAuthRetry(path, async () => {
             const headers = {
                 ...(await this.authHeaders()),
@@ -257,12 +252,23 @@ export class Transport {
                 signal: opts?.signal,
                 ...(opts?.keepalive ? { keepalive: true } : {}),
             };
-        });
+        }, send);
         if (!resp.ok)
             throw await this.parseError(resp);
+        const total = opts?.onProgress ? bodyByteLength(body) : undefined;
+        if (total !== undefined)
+            report(opts?.onProgress, total, total);
         if (opts?.parse === "none")
             return undefined;
         return (await resp.json());
+    }
+    /** PUT to a signed address somewhere else: no credential of ours goes
+     *  with it. A connection that stops moving is given up on. */
+    async putSigned(url, blob, headers, opts) {
+        if (this.nativeFetch && canReportUpload()) {
+            return xhrPut(url, { headers, body: blob, signal: opts?.signal }, opts?.onProgress, true);
+        }
+        return this.fetchImpl(url, { method: "PUT", headers, body: blob, ...(opts?.signal ? { signal: opts.signal } : {}) });
     }
     /** DELETE path; parse JSON response (or no body). */
     async deletePath(path, init) {
@@ -325,7 +331,6 @@ export class Transport {
         return new APIError(resp.status, type, message, code, retryAfter);
     }
 }
-/** The server's clock from a Date header, as ms since epoch. */
 /**
  * The bare ETag value. A CDN that compresses the response marks the
  * ETag weak (`W/"…"`); the value is still the object's, and it is what
@@ -334,11 +339,16 @@ export class Transport {
 export function cleanETag(raw) {
     return (raw ?? "").trim().replace(/^W\//i, "").replace(/"/g, "");
 }
+/** The server's clock from a Date header, as ms since epoch. */
 export function parseServerDate(h) {
     if (!h)
         return undefined;
     const t = Date.parse(h);
     return Number.isNaN(t) ? undefined : t;
+}
+/** A body that can be read once, so sent once. */
+export function isStream(body) {
+    return typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
 }
 /** The byte length of a PUT body when it is known up front; undefined for
  *  streams and forms, which the browser frames itself. */
