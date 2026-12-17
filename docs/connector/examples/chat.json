@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My language models",
+  "models": [
+    {
+      "id": "qwen3-8b",
+      "capability": "text",
+      "description": "Qwen3 8B, 4-bit. Good at Chinese and English chat, short answers and simple code.",
+      "max_input_tokens": 32768,
+      "max_tokens": 8192
+    },
+    {
+      "id": "qwen3-vl-8b",
+      "capability": "text",
+      "description": "Reads pictures: describes them, reads text in them, answers questions about them.",
+      "input_modalities": ["text", "image"],
+      "max_input_tokens": 32768,
+      "max_tokens": 4096,
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["messages"],
+        "properties": {
+          "messages": { "type": "array", "items": { "type": "object" }, "minItems": 1 },
+          "max_tokens": { "type": "integer", "minimum": 1, "maximum": 4096, "default": 2048, "title": "Longest reply" },
+          "temperature": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.7, "title": "Temperature" },
+          "reasoning_effort": { "type": "string", "enum": ["none", "high"], "default": "none", "title": "Thinking" }
+        }
+      }
+    }
+  ]
+}

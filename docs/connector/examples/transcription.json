@@ -1,0 +1,29 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My Whisper",
+  "models": [
+    {
+      "id": "whisper-large-v3-turbo",
+      "capability": "speech_to_text",
+      "description": "Writes down speech in about 100 languages, with the time of each sentence and word.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["file"],
+        "properties": {
+          "file": { "type": "string", "format": "binary", "title": "Recording", "x-media": "audio", "x-role": "source", "x-ui": { "group": "main", "order": 1 } },
+          "language": { "type": "string", "title": "Language", "description": "Such as en or zh. Found out when left empty.", "x-ui": { "group": "main", "order": 2 } },
+          "prompt": { "type": "string", "title": "Names and words to expect", "x-ui": { "group": "advanced", "order": 1 } },
+          "timestamp_granularities": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["segment", "word"] },
+            "default": ["segment"],
+            "title": "Times of",
+            "x-ui": { "group": "output", "order": 1 }
+          }
+        }
+      }
+    }
+  ]
+}

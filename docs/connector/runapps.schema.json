@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "title": "RunApps local service declaration",
+  "description": "What a program on a user's computer answers at GET /.well-known/runapps.json: the models it offers. Keys this schema does not list are ignored.",
+  "type": "object",
+  "required": ["version", "models"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": {
+      "const": 1,
+      "description": "The version of this format."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60,
+      "description": "What the program is called, for the user's settings page."
+    },
+    "models": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "required": ["id", "capability"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^\\S(.*\\S)?$",
+            "description": "The model's name. People see it, and every request carries it as `model`. Unique in this document, whatever the case of its letters."
+          },
+          "capability": {
+            "type": "string",
+            "description": "What the model does, and so which endpoint it is called at. One of text, image_generation, text_to_speech, speech_to_text, video_generation. A model with any other value is left out.",
+            "examples": ["text", "image_generation", "text_to_speech", "speech_to_text", "video_generation"]
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What the model is good for, its limits, how to prompt it. Shown to people and to AI agents that choose a model."
+          },
+          "input_schema": {
+            "type": "object",
+            "required": ["type", "properties"],
+            "properties": {
+              "type": { "const": "object" },
+              "properties": { "type": "object" },
+              "required": { "type": "array", "items": { "type": "string" } },
+              "allOf": { "type": "array", "items": { "type": "object" } }
+            },
+            "description": "The fields a request may have, as JSON Schema 2020-12 with the x- keywords of docs/input-schema.md. At most 64 KB, without $ref."
+          },
+          "capability_tags": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": ["string", "object"] },
+            "description": "Things the model can do that its input_schema does not show, such as upscale. The README lists them."
+          },
+          "input_modalities": {
+            "type": "array",
+            "items": { "enum": ["text", "image", "audio", "video"] },
+            "description": "For text models: what a message may hold. Default [\"text\"]."
+          },
+          "max_input_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000,
+            "description": "For text models: the context window."
+          },
+          "max_tokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000,
+            "description": "For text models: the longest reply."
+          }
+        }
+      }
+    }
+  }
+}

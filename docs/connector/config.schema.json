@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/config.schema.json",
+  "title": "RunApps local models configuration",
+  "description": "All settings of one connected computer, as the JSON tab of its page on RunApps shows and takes them. A key that is not listed here is refused.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string", "description": "For editors. Not kept." },
+    "concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16,
+      "default": 2,
+      "description": "How many requests the computer gets at a time. More wait their turn, up to a minute."
+    },
+    "services": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "$ref": "#/$defs/service" },
+      "description": "The programs that have models. At most 64 models in all, and every model's id is used once on the computer, whatever the case of its letters."
+    }
+  },
+  "$defs": {
+    "service": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "description": "One program: either one that answers at an address (base_url), or a command-line program that runs once for every request (program).",
+      "oneOf": [
+        {
+          "required": ["base_url"],
+          "not": { "required": ["program"] }
+        },
+        {
+          "required": ["program"],
+          "not": { "required": ["base_url"] }
+        }
+      ],
+      "dependentSchemas": {
+        "program": {
+          "properties": {
+            "models": {
+              "items": {
+                "properties": {
+                  "capability": { "const": "text" },
+                  "input": {
+                    "items": { "const": "text" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "description": "Your name for this entry, used once. Nobody else sees it."
+        },
+        "template": {
+          "type": "string",
+          "description": "Which known program it is, for its name on the page.",
+          "examples": ["ollama", "lmstudio", "llamacpp", "vllm", "sglang", "jan", "custom"]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "What the program is called on the page, where the template does not say it."
+        },
+        "base_url": {
+          "type": "string",
+          "pattern": "^https?://[^\\s?#@]+$",
+          "description": "Its OpenAI-compatible API on that computer, such as http://127.0.0.1:11434/v1. Without a path, /v1 is added. Public addresses are refused."
+        },
+        "api_key": {
+          "type": "string",
+          "description": "Sent to the program as a Bearer token. Kept encrypted, and shown masked: leave the mask as it is to keep the key."
+        },
+        "program": {
+          "type": "string",
+          "description": "A command-line program that RunApps allows.",
+          "examples": ["codex", "claude-code"]
+        },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Other arguments for that program, where RunApps lets them be changed."
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/model" }
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "The model's name on RunApps, after the computer's: \"Studio/<id>\"."
+        },
+        "upstream_model": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^([^-].*)?$",
+          "description": "What the program calls the model, when that is not the id. A command-line program without it uses its default model."
+        },
+        "off": {
+          "type": "boolean",
+          "default": false,
+          "description": "Keeps the settings but does not offer the model."
+        },
+        "capability": {
+          "enum": ["text", "image_generation", "text_to_speech", "speech_to_text", "video_generation"],
+          "default": "text",
+          "description": "What the model does."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "What the model is good for. People and AI agents choose by it."
+        },
+        "input_schema": {
+          "type": "object",
+          "description": "The fields a request may have, as in a bridge's declaration (declaration.md, Parameters)."
+        },
+        "capability_tags": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "string", "pattern": "^[a-z0-9_]{1,40}$" },
+          "description": "What it can do that the input_schema does not show (declaration.md, Tags)."
+        },
+        "context": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000000,
+          "description": "Text models: the context window, in tokens. 0 or left out: unknown."
+        },
+        "max_output": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000000,
+          "description": "Text models: the longest reply, in tokens. A request for more is cut to it. 0 or left out: no limit."
+        },
+        "input": {
+          "type": "array",
+          "items": { "enum": ["text", "image"] },
+          "default": ["text"],
+          "description": "Text models: what a message may hold."
+        },
+        "tools": { "type": "boolean", "default": false, "description": "Text models: it can call tools." },
+        "thinking": { "type": "boolean", "default": false, "description": "Text models: it thinks before it answers." },
+        "params": {
+          "type": "object",
+          "description": "Added to a request that does not say them, such as {\"top_p\": 0.9}."
+        },
+        "extra_body": {
+          "type": "object",
+          "description": "Put into every request, in place of what it says under the same names."
+        }
+      }
+    }
+  }
+}

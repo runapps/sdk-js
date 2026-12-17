@@ -1,0 +1,46 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My image server",
+  "models": [
+    {
+      "id": "qwen-image",
+      "capability": "image_generation",
+      "description": "Draws pictures from text and from up to 3 reference pictures. Writes Chinese and English text in the picture well. About 20 s a picture.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["prompt"],
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Prompt",
+            "examples": ["A red fox asleep in fresh snow, soft morning light"],
+            "x-ui": { "group": "main", "order": 1, "widget": "textarea" }
+          },
+          "reference_image_urls": {
+            "type": "array",
+            "items": { "type": "string", "format": "uri" },
+            "maxItems": 3,
+            "title": "Reference pictures",
+            "description": "People, things or a style to keep. Name them @image1, @image2 in the prompt.",
+            "x-media": "image",
+            "x-role": "reference",
+            "x-ui": { "group": "main", "order": 2 }
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "enum": ["1:1", "16:9", "9:16", "4:3", "3:4"],
+            "default": "1:1",
+            "title": "Shape",
+            "x-ui": { "group": "output", "order": 1, "widget": "tile" }
+          },
+          "n": { "type": "integer", "minimum": 1, "maximum": 4, "default": 1, "title": "How many", "x-ui": { "group": "output", "order": 2 } },
+          "steps": { "type": "integer", "minimum": 4, "maximum": 50, "default": 20, "title": "Steps", "x-ui": { "group": "advanced", "order": 1, "widget": "slider" } },
+          "seed": { "type": "integer", "minimum": 0, "title": "Seed", "x-ui": { "group": "advanced", "order": 2 } }
+        }
+      }
+    }
+  ]
+}

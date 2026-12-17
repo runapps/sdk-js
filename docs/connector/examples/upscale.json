@@ -1,0 +1,31 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My upscaler",
+  "models": [
+    {
+      "id": "real-esrgan",
+      "capability": "image_generation",
+      "description": "Makes a picture 2 or 4 times larger and sharper. Takes no prompt.",
+      "capability_tags": ["upscale"],
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["source_image_url"],
+        "properties": {
+          "source_image_url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Picture",
+            "x-media": "image",
+            "x-role": "source",
+            "x-accept": ["image/png", "image/jpeg", "image/webp"],
+            "x-limits": { "max_bytes": 20971520 },
+            "x-ui": { "group": "main", "order": 1 }
+          },
+          "scale": { "type": "integer", "enum": [2, 4], "default": 2, "title": "Times larger", "x-ui": { "group": "output", "order": 1, "widget": "segmented" } }
+        }
+      }
+    }
+  ]
+}

@@ -1042,6 +1042,10 @@ await client.chat.create({ model, messages });
 
 **With the agent harness, no code.** A slot named `assistant` is where [`@runappsai/agent`](https://github.com/runapps/agent) (0.3.6+) runs a chat or an agent whose host names no model: declare it in `bundle.json` and `renderChat(el, { client })` sends `"@assistant"` by itself, reads the slot's model for its limits and shows it as the default in its settings, where the user can pick another. An app that declares no such slot sends no model, as before; a slot of another name is passed as `model: "@<slot>"`.
 
+### Models on your own computer
+
+With [RunApps Connector](https://www.runapps.ai/dashboard/local/download) the AI models on a computer can be used in RunApps apps, free of charge ([how it works](docs/connector/README.md)). Access is turned on for each account: [ask for it](docs/connector/README.md#ask-for-access). Ollama, LM Studio, vLLM and other programs with an OpenAI-style chat API are found by themselves. Anything else, such as ComfyUI, Whisper or a program of your own, needs a small server in front of it that says what it can do: [docs/connector](docs/connector) has the protocol, its JSON Schema, examples, ready-made servers in JavaScript and Python, and a check to run. It is written so that an AI assistant can build one from it.
+
 ## Image, audio, video, embeddings
 
 ```ts

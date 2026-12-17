@@ -1,0 +1,52 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My voices",
+  "models": [
+    {
+      "id": "kokoro",
+      "capability": "text_to_speech",
+      "description": "Reads English and Chinese aloud with ready voices. Faster than real time on a laptop.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["input"],
+        "properties": {
+          "input": { "type": "string", "maxLength": 4000, "title": "Text", "x-ui": { "group": "main", "order": 1, "widget": "textarea" } },
+          "voice": { "type": "string", "enum": ["af_heart", "zf_xiaoxiao"], "default": "af_heart", "title": "Voice", "x-ui": { "group": "main", "order": 2, "widget": "voice_picker" } },
+          "speed": { "type": "number", "minimum": 0.5, "maximum": 2, "default": 1, "title": "Speed", "x-ui": { "group": "output", "order": 1, "widget": "slider" } },
+          "response_format": { "type": "string", "enum": ["mp3", "wav"], "default": "mp3", "title": "File type", "x-ui": { "group": "output", "order": 2 } }
+        },
+        "x-catalog": {
+          "voices": [
+            { "id": "af_heart", "name": "Heart", "gender": "female", "language": "en" },
+            { "id": "zf_xiaoxiao", "name": "Xiaoxiao", "gender": "female", "language": "zh" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "voice-clone",
+      "capability": "text_to_speech",
+      "description": "Speaks in the voice of a recording of 3 to 15 seconds.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["input", "reference_audio_url"],
+        "properties": {
+          "input": { "type": "string", "maxLength": 2000, "title": "Text", "x-ui": { "group": "main", "order": 1, "widget": "textarea" } },
+          "reference_audio_url": {
+            "type": "string",
+            "format": "uri",
+            "title": "Voice to copy",
+            "x-media": "audio",
+            "x-role": "reference",
+            "x-limits": { "min_seconds": 3, "max_seconds": 15 },
+            "x-ui": { "group": "main", "order": 2, "widget": "audio" }
+          },
+          "reference_text": { "type": "string", "title": "What the recording says", "x-ui": { "group": "main", "order": 3 } }
+        }
+      }
+    }
+  ]
+}

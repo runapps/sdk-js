@@ -1,0 +1,50 @@
+{
+  "$schema": "https://raw.githubusercontent.com/runapps/sdk-js/main/docs/connector/runapps.schema.json",
+  "version": 1,
+  "name": "My video server",
+  "models": [
+    {
+      "id": "wan-local",
+      "capability": "video_generation",
+      "description": "Short videos from text, from a first (and last) frame, or with up to 3 reference pictures. A 5 s video takes about 4 minutes.",
+      "input_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["prompt"],
+        "properties": {
+          "prompt": { "type": "string", "maxLength": 3000, "title": "Prompt", "x-ui": { "group": "main", "order": 1, "widget": "textarea" } },
+          "first_frame_url": { "type": "string", "format": "uri", "title": "First frame", "x-media": "image", "x-role": "first_frame", "x-ui": { "group": "main", "order": 2 } },
+          "last_frame_url": { "type": "string", "format": "uri", "title": "Last frame", "x-media": "image", "x-role": "last_frame", "x-ui": { "group": "main", "order": 3 } },
+          "reference_image_urls": {
+            "type": "array",
+            "items": { "type": "string", "format": "uri" },
+            "maxItems": 3,
+            "title": "Reference pictures",
+            "x-media": "image",
+            "x-role": "reference",
+            "x-ui": { "group": "main", "order": 4 }
+          },
+          "duration": { "type": "integer", "minimum": 2, "maximum": 8, "default": 5, "title": "Seconds", "x-ui": { "group": "output", "order": 1, "widget": "slider" } },
+          "resolution": { "type": "string", "enum": ["480p", "720p"], "default": "480p", "title": "Resolution", "x-ui": { "group": "output", "order": 2, "widget": "segmented" } },
+          "aspect_ratio": { "type": "string", "enum": ["16:9", "9:16", "1:1"], "default": "16:9", "title": "Shape", "x-ui": { "group": "output", "order": 3, "widget": "tile" } },
+          "seed": { "type": "integer", "minimum": 0, "title": "Seed", "x-ui": { "group": "advanced", "order": 1 } }
+        },
+        "x-modes": {
+          "name": "mode",
+          "title": "Start from",
+          "default": "reference",
+          "options": [
+            { "name": "keyframe", "title": "First and last frame", "properties": ["first_frame_url", "last_frame_url"] },
+            { "name": "reference", "title": "Reference pictures", "properties": ["reference_image_urls"] }
+          ]
+        },
+        "allOf": [
+          {
+            "dependentRequired": { "last_frame_url": ["first_frame_url"] },
+            "description": "last_frame_url needs first_frame_url"
+          }
+        ]
+      }
+    }
+  ]
+}
