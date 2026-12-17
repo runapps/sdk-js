@@ -1,6 +1,6 @@
 # RunApps Connector
 
-RunApps Connector links a computer to a RunApps account, so that the AI models on it can be used in RunApps apps. It is free, and so are the calls.
+RunApps Connector links a computer to a RunApps account, so that the AI models on it can be used in RunApps apps. It is free, and so are calls to your own models.
 
 > **Access has to be asked for.** Local models are turned on for each account by the RunApps team. See [Ask for access](#ask-for-access).
 
