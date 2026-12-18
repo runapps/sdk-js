@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.35.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.36.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -734,7 +734,7 @@ A **webhook** is a route with `"auth": "none"`. Check the sender yourself with `
 
 Running a function is free; only what it uses is charged (models, platform tools, file writes past the free allowance). A call may spend up to `max_cost` dollars (2 by default, 20 at most). Everything you pay for, schedules and anonymous routes together, stops at `daily_budget` dollars per UTC day (2 by default, 50 at most), so a stranger hammering a public route cannot spend more than that.
 
-**The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web`, `shared` and `assets`. What differs from a page:
+**The client inside a function** has `chat`, `image`, `video`, `audio`, `embeddings`, `files`, `models`, `tools`, `web` and `shared`. What differs from a page:
 
 - **Media comes as links, not bytes.** An image (`data[0].url`), a speech clip (`result.url`; there is no `result.data` in a function) or a finished video (`video_url`) reaches the function as a link. Keep it with `client.files.putFromURL(path, link)`, or return `fetch(link)` from a route; `(await fetch(link)).arrayBuffer()` reads it when the function really needs the bytes (4 MB at most). Model results are temporary, and a link the platform gave a function means nothing once the call has ended.
 - **Waiting costs nothing.** `client.video.wait(id)` and the async image and audio calls are one `await`, however long they take.
@@ -1138,33 +1138,19 @@ Only H.264 video in MP4 or MOV is read — what the platform's video models make
 
 ### Faces in Seedance references
 
-Seedance refuses a reference picture with a realistic face. For users the platform has enabled it for (`seedance_asset_verify` in `client.me().features`), a Seedance call does this by itself: every picture in `first_frame_url`, `last_frame_url` and `reference_image_urls` is checked, and one with a face is sent to Seedance as its asset, so an app just sends its pictures. The call fails only when Volcengine's review refuses a picture (`rejected`, 422) or the library is too busy to take it (`busy`, 429, with `Retry-After`); a picture that cannot be checked goes as it was. For other users nothing changes.
+Seedance refuses a reference picture with a realistic face unless it is in the platform's asset library. The platform takes care of that: a Seedance call that needs it has every picture in `first_frame_url`, `last_frame_url` and `reference_image_urls` checked for faces, and one with a face goes to Seedance as its asset. An app just sends its pictures; there is nothing to call first.
 
-The task says what was done with each picture:
-
-```ts
-const task = await client.video.generate("Seedance 2.5", { prompt: "…", first_frame_url: photo, reference_image_urls: [a, b] });
-task.asset_verify;
-// [{ field: "first_frame_url",         status: "active",  asset: "asset://asset-…", faces: 1, cached: true },
-//  { field: "reference_image_urls[0]", status: "no_face", faces: 0 },
-//  { field: "reference_image_urls[1]", status: "unverified", code: "invalid_image", error: "…", faces: 0 }]
-```
-
-`active` went as its asset, `no_face` and `unverified` went as they were, `provided` was an `asset://` you sent. A stopped call's error names the picture (`Seedance asset verification (reference_image_urls[1]): …`).
-
-To check a picture before the call (to tell the user early, or to keep the `asset://` yourself), `client.assets.verify(url)` puts the picture into the platform's Seedance asset library (Volcengine reviews it in a few seconds) and returns an `asset://` URI that Seedance takes in the picture's place:
+The call fails only when Volcengine's review refuses a picture (422) or the asset library is too busy to take one (429; wait `e.retryAfter` seconds, then submit again):
 
 ```ts
-const me = await client.me();                       // { id, name, features }
-if (me.features.includes("seedance_asset_verify")) {
-  const v = await client.assets.verify(pictureUrl); // https:// or data: URI
-  // { status: "active", asset: "asset://asset-…", faces: 1 }  or  { status: "no_face", faces: 0 }
-  const ref = v.status === "active" ? v.asset : pictureUrl;
-  await client.video.generate("Seedance 2.5", { prompt: "…", reference_image_urls: [ref] });
+try {
+  await client.video.generate("Seedance 2.5", { prompt: "…", first_frame_url: photo, reference_image_urls: [a, b] });
+} catch (e) {
+  if (e instanceof APIError && e.statusCode === 429 && e.retryAfter) { /* try again in e.retryAfter s */ }
+  else if (e instanceof APIError && e.statusCode === 422) { /* Volcengine's review refused a picture: e.message says why */ }
+  else throw e;
 }
 ```
-
-The library keeps the pictures used lately and drops the rest, so call `verify` again right before each Seedance call (a picture still held answers at once). Errors carry a `code`: `invalid_image` (under 300 px or over 6000 px a side, or width/height outside 0.4–2.5), `feature_not_enabled`, `rejected` (Volcengine's review refused it), `busy` (429; retry after `e.retryAfter` seconds).
 
 ## Realtime voice
 

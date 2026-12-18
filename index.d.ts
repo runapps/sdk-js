@@ -19,8 +19,8 @@
 declare class APIError extends Error {
     readonly statusCode: number;
     readonly type: string;
-    /** The body's machine-readable `code` when it has one, e.g. "busy",
-     *  "feature_not_enabled" (assets.verify). */
+    /** The body's machine-readable `code` when it has one, e.g.
+     *  "unsupported_video" (video.frames). */
     readonly code?: string;
     /** Seconds to wait before retrying, from a 429's `retry_after` or
      *  `Retry-After`. */
@@ -2039,30 +2039,6 @@ interface VideoTask {
     id: string;
     status: string;
     usage: Usage;
-    /**
-     * Seedance, for users with `seedance_asset_verify`: what the platform's
-     * automatic face check did with each picture of the call, in request
-     * order. Absent for other models and other users.
-     */
-    asset_verify?: AssetVerifyEntry[];
-}
-/** One picture of a Seedance call, as the automatic face check left it. */
-interface AssetVerifyEntry {
-    /** `first_frame_url`, `last_frame_url` or `reference_image_urls[i]`. */
-    field: string;
-    /**
-     * `active`: a face, sent as `asset` (`cached`: the library already held it);
-     * `no_face`: sent as it was; `provided`: you sent an `asset://` yourself;
-     * `unverified`: could not be checked (`code`, `error`), sent as it was;
-     * `rejected` / `busy`: the failure that stopped the call (only in the error).
-     */
-    status: "active" | "no_face" | "provided" | "unverified" | "rejected" | "busy";
-    asset?: string;
-    asset_id?: string;
-    faces: number;
-    cached?: boolean;
-    code?: string;
-    error?: string;
 }
 interface VideoUsageTokens {
     completion_tokens?: number;
@@ -2742,47 +2718,6 @@ declare class EmbeddingsService {
     create(model: string, params: EmbeddingsParams, init?: {
         signal?: AbortSignal;
     }): Promise<EmbeddingsResponse>;
-}
-
-/** What `assets.verify` made of a picture. */
-interface AssetVerifyResult {
-    /** "active": the picture is in the Seedance asset library — send
-     *  `asset` to Seedance in its place. "no_face": it holds no face and
-     *  Seedance takes it as it is. */
-    status: "active" | "no_face";
-    /** `asset://<id>`, for a reference image / first frame (status "active"). */
-    asset?: string;
-    asset_id?: string;
-    /** Faces found in the picture. */
-    faces: number;
-    /** The picture was already in the library. */
-    cached?: boolean;
-}
-/**
- * Seedance asset verification. Seedance refuses a reference picture with
- * a realistic face; `verify` puts the picture into the platform's
- * Seedance asset library (reviewed by Volcengine, a few seconds) and
- * answers its `asset://` URI, which Seedance takes in the picture's
- * place. Only for users the platform enabled it for: check
- * `(await client.me()).features.includes("seedance_asset_verify")`.
- *
- * The library is a cache that evicts pictures not used lately, so verify
- * again right before each Seedance call (a picture still held answers at
- * once) rather than keeping an old asset.
- *
- * Errors are `APIError`s with a `code`: "invalid_image" (400: not a
- * picture, or under 300 px / over 6000 px a side, or width/height
- * outside 0.4–2.5), "feature_not_enabled" (403), "rejected" (422:
- * Volcengine's review refused it), "busy" (429: retry after
- * `retryAfter` seconds).
- */
-declare class AssetsService {
-    private transport;
-    constructor(transport: Transport);
-    /** Verify a picture (an http(s) URL or a data: URI) for Seedance. */
-    verify(url: string, init?: {
-        signal?: AbortSignal;
-    }): Promise<AssetVerifyResult>;
 }
 
 /** How a sender words a send: "edit" (work on it) or "open" (show it). */
@@ -4475,8 +4410,6 @@ declare class RunApps {
     readonly embeddings: EmbeddingsService;
     /** Realtime voice sessions over WebSocket — see `RealtimeService.connect`. */
     readonly realtime: RealtimeService;
-    /** Seedance asset verification (a gated feature) — see `AssetsService`. */
-    readonly assets: AssetsService;
     /** App handoff: send files to another app and receive what other apps
      *  send this one — see `AppsService`. */
     readonly apps: AppsService;
@@ -4561,8 +4494,8 @@ declare class RunApps {
     signOut(): void;
     /**
      * The caller as the platform sees them, with the gated features the
-     * platform enabled for them (e.g. "seedance_asset_verify"), so an app
-     * shows a gated control only to those who have it.
+     * platform enabled for them (none at present: the list is empty), so an
+     * app shows a gated control only to those who have it.
      */
     me(init?: {
         signal?: AbortSignal;
@@ -4581,7 +4514,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.35.0";
+declare const SDK_VERSION = "0.36.0";
 
 /**
  * In-memory session-scoped activity index — turns the raw event
@@ -5053,4 +4986,4 @@ declare function decodeMediaUrl(url: string): Promise<{
     contentType: string;
 }>;
 
-export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AssetVerifyEntry, type AssetVerifyResult, AssetsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
+export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
