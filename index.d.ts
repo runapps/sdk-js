@@ -2696,6 +2696,9 @@ interface SpaceChange {
     op: "put" | "delete";
     /** Who wrote or deleted it (a user id). */
     by: string;
+    /** Who added the file in the first place (a user id), as the server
+     *  recorded it: the author `can()` goes by. */
+    created_by?: string;
     seq: number;
 }
 interface SpaceChanges {
@@ -2704,8 +2707,8 @@ interface SpaceChanges {
     seq: number;
     /** More changes wait: ask again at once from `seq`. */
     more: boolean;
-    /** The cursor was too old to trust: list the folder again, then follow
-     *  the feed from `seq`. */
+    /** The cursor was too old to trust: forget what was read and follow
+     *  the feed again from 0. */
     reset: boolean;
 }
 /** What `Space.can` asks about. */
@@ -2715,12 +2718,13 @@ type SpaceOp = "read" | "create" | "write" | "delete";
 declare class Space {
     private readonly transport;
     private readonly project;
-    readonly info: SpaceInfo;
+    info: SpaceInfo;
     private readonly me;
     /** The app's folder in this team: the same calls as `client.files`
-     *  (put, get, list, putFromURL, move, copy, delete, …), except signed
-     *  links and file tokens, which a team's files do not have — use a
-     *  file's `url`. */
+     *  (put, get, list, putFromURL, move, copy, delete, url, urls, …),
+     *  except file tokens (`sign` with rules) and direct uploads. A file's
+     *  `url` is a read link of 24 hours that stops working when the member
+     *  leaves the team; `urls()` gives fresh ones. */
     readonly files: FilesService;
     constructor(transport: Transport, project: string | undefined, info: SpaceInfo, events: SDKEvents | undefined, filesBase: string | false | undefined, me: () => Promise<string | undefined>);
     get id(): string;
@@ -4623,7 +4627,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.37.0";
+declare const SDK_VERSION = "0.37.1";
 
 /**
  * In-memory session-scoped activity index — turns the raw event

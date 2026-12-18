@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.37.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.37.1.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -515,7 +515,7 @@ const teams = await client.spaces.list();          // [] when the user is in non
 for (const team of teams) {
   console.log(team.name, team.role);               // "view" | "add" | "edit" | "owner"
   const { files } = await team.files.list({ prefix: "library/" });
-  // files[i].created_by / updated_by: user ids; team.members() names them
+  // files[i].created_by / updated_by: user ids (stat gives them too); team.members() names them
 }
 const team = await client.spaces.get(id);
 await team.files.put("library/a.json", JSON.stringify(entry), { ifNoneMatch: true });
@@ -523,10 +523,10 @@ await team.files.putFromURL("library/a.png", myFile.url);   // copy one of the u
 if (await team.can("delete", file)) await team.files.del(file.path);
 ```
 
-- `team.files` is a `FilesService` like `client.files` (put, get, readJSON, list, stat, putFromURL, move, copy, del, deleteMany), on the app's folder of that team. Signed links and file tokens are not there; use a file's `url`, a permanent link anyone with it can open.
+- `team.files` is a `FilesService` like `client.files` (put, get, readJSON, list, stat, putFromURL, move, copy, del, deleteMany, url, urls), on the app's folder of that team. A file's `url` is a read link that lasts 24 hours, and the server checks at every read that the member it was made for is still in the team, so it stops working once they leave or are removed. Keep paths, not links, and ask `team.files.urls(paths)` for fresh ones (read links, up to 7 days, checked the same way). File tokens (`files.sign` with `rules`) are not available in a team.
 - **Roles**, each including the one before: `view` reads; `add` creates files and changes or deletes only those it created; `edit` changes and deletes any; `owner` also manages the team. A write the role does not allow is an `APIError` 403 with `code` `space_read_only` or `space_not_yours`; a team the user is not (or no longer) in is 404 `space_not_found`. `team.can(op, file?)` says beforehand.
 - **Who pays**: a write is charged to whoever makes it, as storage at the usual price, with no free allowance; nothing a team holds counts towards anyone's own storage. Files stay when the person who wrote them leaves.
-- **Following changes**: `team.changes(since)` answers `{changes: [{path, op: "put" | "delete", by, seq}], seq, more, reset}`. From 0 it names every file there is; keep `seq` and ask again from it (every 20 s or so while the team is on screen). `more`: ask again at once. `reset`: your place was too old, start again from 0.
+- **Following changes**: `team.changes(since)` answers `{changes: [{path, op: "put" | "delete", by, created_by, seq}], seq, more, reset}` (`by` is who wrote or deleted it last, `created_by` who added it, as the server recorded it). From 0 it names every file there is; keep `seq` and ask again from it (every 20 s or so while the team is on screen). `more`: ask again at once. `reset`: your place was too old, start again from 0.
 - One file per record works best: a member with `add` can never write a file someone else made, so a shared index file would refuse them. Copy a team file into the user's own files before building on it, so the user's work does not break when the team's copy changes or goes.
 
 ## Sending files to another app
