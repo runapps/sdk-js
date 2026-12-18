@@ -2258,6 +2258,10 @@ interface FileObject {
     etag?: string;
     last_modified?: string;
     url: string;
+    /** In a team (`client.spaces`): who added the file, by user id. */
+    created_by?: string;
+    /** In a team: who last changed it. */
+    updated_by?: string;
 }
 interface FileListResult {
     files: FileObject[];
@@ -2470,7 +2474,12 @@ declare class FilesService {
     events?: SDKEvents | undefined, 
     /** `false`: stay on the classic /v1 paths; a string: use this as the
      *  per-user base instead of asking the gateway. */
-    filesBase?: string | false);
+    filesBase?: string | false, 
+    /** A team's id: the service then reads and writes the app's folder in
+     *  that team (`client.spaces`) instead of the user's own files. */
+    space?: string);
+    /** "/spaces/<id>" for a team's folder, else "". */
+    private readonly spaceTail;
     /**
      * The URL prefix for file calls, resolved once per signed-in user.
      *
@@ -2657,6 +2666,103 @@ declare class FilesService {
         signal?: AbortSignal;
     }): Promise<BatchResult[]>;
     private batchRaw;
+}
+
+type SpaceRole = "view" | "add" | "edit" | "owner";
+/** A team the signed-in user is in. */
+interface SpaceInfo {
+    id: string;
+    name: string;
+    /** The user's own role in it. */
+    role: SpaceRole;
+    owner_id: string;
+    /** How many people are in it. */
+    members: number;
+    created_at: string;
+}
+/** Someone in a team. Members see each other's name and picture, never
+ *  an email address. */
+interface SpaceMember {
+    id: string;
+    name: string;
+    avatar: string;
+    role: SpaceRole;
+    joined_at: string;
+}
+/** One entry of a team folder's change feed. */
+interface SpaceChange {
+    /** Path inside the app's folder of the team. */
+    path: string;
+    op: "put" | "delete";
+    /** Who wrote or deleted it (a user id). */
+    by: string;
+    seq: number;
+}
+interface SpaceChanges {
+    changes: SpaceChange[];
+    /** Ask from here next time. */
+    seq: number;
+    /** More changes wait: ask again at once from `seq`. */
+    more: boolean;
+    /** The cursor was too old to trust: list the folder again, then follow
+     *  the feed from `seq`. */
+    reset: boolean;
+}
+/** What `Space.can` asks about. */
+type SpaceOp = "read" | "create" | "write" | "delete";
+/** One team, as the app sees it: its folder of the app's files, its
+ *  members and its change feed. */
+declare class Space {
+    private readonly transport;
+    private readonly project;
+    readonly info: SpaceInfo;
+    private readonly me;
+    /** The app's folder in this team: the same calls as `client.files`
+     *  (put, get, list, putFromURL, move, copy, delete, …), except signed
+     *  links and file tokens, which a team's files do not have — use a
+     *  file's `url`. */
+    readonly files: FilesService;
+    constructor(transport: Transport, project: string | undefined, info: SpaceInfo, events: SDKEvents | undefined, filesBase: string | false | undefined, me: () => Promise<string | undefined>);
+    get id(): string;
+    get name(): string;
+    get role(): SpaceRole;
+    private path;
+    /** Everyone in the team, the owner first. */
+    members(): Promise<SpaceMember[]>;
+    /**
+     * What changed in the app's folder of this team after `since` (0 = from
+     * the start), in order. Keep `seq` and ask again later to follow what
+     * the other members do; a deleted file shows as `op: "delete"`.
+     */
+    changes(since?: number, opts?: {
+        limit?: number;
+    }): Promise<SpaceChanges>;
+    /**
+     * Whether the user's role allows `op`, on `file` when given (a listed
+     * file, or its `created_by`): read always; create from "add"; write and
+     * delete from "edit", or from "add" for a file the user added. For
+     * showing or hiding controls — the server decides.
+     */
+    can(op: SpaceOp, file?: Pick<FileObject, "created_by"> | string): Promise<boolean>;
+}
+declare class SpacesService {
+    private readonly transport;
+    private readonly project;
+    private readonly events;
+    private readonly filesBase;
+    private cache;
+    private meID;
+    constructor(transport: Transport, project: string | undefined, events: SDKEvents | undefined, filesBase: string | false | undefined);
+    private me;
+    private wrap;
+    /** The teams the signed-in user is in, oldest first; [] when none. */
+    list(): Promise<Space[]>;
+    /** One team the user is in. Throws APIError 404 "space_not_found"
+     *  when there is none by that id, or the user is not in it. */
+    get(id: string): Promise<Space>;
+    /** The site's page where teams are made and their members managed
+     *  (open it in a new tab); with an id, that team's page. */
+    manageURL(id?: string): string;
 }
 
 interface EmbeddingsParams {
@@ -4420,6 +4526,9 @@ declare class RunApps {
      *  platform — `call(name, data)`, `fetch(routePath)`, `running()`, `cancel(id)`;
      *  durable runs: `create(name, opts)`, `get(id)`, `list()`. */
     readonly server: ServerService;
+    /** Teams the user is in: `list()`, `get(id)`; each team's `files` is the
+     *  app's folder in it, shared with the other members. */
+    readonly spaces: SpacesService;
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     readonly tools: ToolsService;
     /** Search and read the web from code. */
@@ -4514,7 +4623,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.36.0";
+declare const SDK_VERSION = "0.37.0";
 
 /**
  * In-memory session-scoped activity index — turns the raw event
@@ -4986,4 +5095,4 @@ declare function decodeMediaUrl(url: string): Promise<{
     contentType: string;
 }>;
 
-export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
+export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, Space, type SpaceChange, type SpaceChanges, type SpaceInfo, type SpaceMember, type SpaceOp, type SpaceRole, SpacesService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };

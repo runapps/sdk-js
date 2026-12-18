@@ -1,6 +1,6 @@
 {
   "name": "@runappsai/sdk",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "description": "Types for the RunApps SDK. The code itself is loaded by the page: https://www.runapps.ai/sdk/latest.js",
   "license": "MIT",
   "author": "RunApps",
