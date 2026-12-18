@@ -123,7 +123,7 @@ Without an `input_schema` a model is taken to have only the first field of its r
 
 A prompt may name the reference pictures as `@image1` or `@图片1`, counting from 1 in their order. That reaches you as it was written; put what your model reads in its place.
 
-Besides the fields of the schema a request may hold others an app has sent, such as `response_format`. Ignore what you do not know.
+A model with an `input_schema` gets only the fields in it, and `model`: whatever else an app sends is left out. A model without one gets what the app sent, such as `response_format`; ignore what you do not know.
 
 ### Tags
 
