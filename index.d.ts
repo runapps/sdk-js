@@ -3565,6 +3565,8 @@ interface ServerRunState {
     cost: number;
     /** Its spending limit, USD. */
     maxCost: number;
+    /** The page given to `create` (as a full address), if any. */
+    page?: string;
     /** The last value the function passed to `ctx.progress()`. */
     progress?: unknown;
     steps?: ServerRunStep[];
@@ -3635,6 +3637,11 @@ interface ServerRunCreateOptions {
     params?: unknown;
     /** A spending limit for this run, USD, below the one the app sets. */
     maxCost?: number;
+    /** The page of the app that shows this run, so its user can come back
+     *  to it from the dashboard's Background runs: a path ("/project/42",
+     *  "#/book/7") or a full address on the app's own origin. Anything else
+     *  is dropped; without one the dashboard opens the app's home page. */
+    page?: string;
     signal?: AbortSignal;
 }
 interface ServerRunSubscribeOptions {
@@ -4627,7 +4634,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.37.1";
+declare const SDK_VERSION = "0.38.0";
 
 /**
  * In-memory session-scoped activity index — turns the raw event

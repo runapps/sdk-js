@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.37.1.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.38.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -835,6 +835,7 @@ const run = await client.server.create("render", {
   id: "render:" + projectId,              // optional; while this id runs, create answers it instead of starting another
   params: { id: projectId, chapter },     // the function's req.body
   maxCost: 10,                            // optional: this run may spend at most $10
+  page: "/project/" + projectId,          // optional: where the dashboard's Background runs opens it (else the app's home)
 });
 
 for await (const ev of run.subscribe()) {   // every event so far, then each as it happens; ends with the run
