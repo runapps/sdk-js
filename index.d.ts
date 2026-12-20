@@ -1173,8 +1173,30 @@ interface Model {
     fixed_cost_by_resolution?: Record<string, number>;
     max_tokens: number;
     max_input_tokens: number;
+    /** The vendor's icon (an absolute URL) when the model has a vendor; kept for older code — read `vendor.icon_url`. */
     icon_url?: string;
+    /** The company that makes the model. Absent when the catalogue names none. */
+    vendor?: Vendor;
     available_voices?: string[];
+}
+/**
+ * The company that makes a model (not the service that runs it).
+ *
+ * ```ts
+ * const label = model.vendor ? (lang === "zh" ? model.vendor.name_zh : model.vendor.name) : "";
+ * ```
+ */
+interface Vendor {
+    /** Stable slug: `"anthropic"`, `"bytedance"`. */
+    id: string;
+    /** English name. */
+    name: string;
+    /** Chinese name (the English one when it has no other). */
+    name_zh: string;
+    /** Homepage; may be empty. */
+    url: string;
+    /** Icon, an absolute URL to a square SVG; may be empty. In colour where the brand has colours, else black: draw it on a light background. */
+    icon_url: string;
 }
 /**
  * One capability tag. Mirrors options_schema.Tag on the gateway. IDs
@@ -2441,6 +2463,10 @@ declare class FilesService {
      *  badge can show it in flight; the sync engine's own file traffic
      *  uses a service without one. */
     private readonly events?;
+    /** Which folder of the app's: "" its own data (`client.files`),
+     *  "/spaces/<id>" its folder in a team (`client.spaces`), "/drive" its
+     *  folder in the user's drive (`client.drive`). */
+    private readonly root;
     /**
      * URL prefix for every file call.
      *
@@ -2462,6 +2488,7 @@ declare class FilesService {
     private readonly project;
     private readonly filesBase;
     private baseCache;
+    private appInfo;
     /** From this size files go straight to the storage near the user; 0 =
      *  the gateway named none. */
     private directMin;
@@ -2475,11 +2502,10 @@ declare class FilesService {
     /** `false`: stay on the classic /v1 paths; a string: use this as the
      *  per-user base instead of asking the gateway. */
     filesBase?: string | false, 
-    /** A team's id: the service then reads and writes the app's folder in
-     *  that team (`client.spaces`) instead of the user's own files. */
-    space?: string);
-    /** "/spaces/<id>" for a team's folder, else "". */
-    private readonly spaceTail;
+    /** Which folder of the app's: "" its own data (`client.files`),
+     *  "/spaces/<id>" its folder in a team (`client.spaces`), "/drive" its
+     *  folder in the user's drive (`client.drive`). */
+    root?: string);
     /**
      * The URL prefix for file calls, resolved once per signed-in user.
      *
@@ -2493,6 +2519,15 @@ declare class FilesService {
      * user signing in gets their own base.
      */
     private base;
+    /** The app these files are of, as the platform names it to this user.
+     *  @internal */
+    app(): Promise<{
+        id: string;
+        name: string;
+    } | null>;
+    /** The address of something beside this folder's files: "grants/x" is
+     *  …/drive/grants/x. @internal */
+    beside(tail: string): Promise<string>;
     /** Run one file call, with badge events when the service has a bus. */
     private run;
     /**
@@ -2767,303 +2802,6 @@ declare class SpacesService {
     /** The site's page where teams are made and their members managed
      *  (open it in a new tab); with an id, that team's page. */
     manageURL(id?: string): string;
-}
-
-interface EmbeddingsParams {
-    /** Single string OR array of strings — gateway forwards either
-     *  shape verbatim. Passing a string returns `data: [{...}]` (1
-     *  element), passing an array returns one element per input. */
-    input: string | string[];
-    /** OpenAI per-end-user observability tag. */
-    user?: string;
-    /** "float" (default) or "base64". `base64` packs vectors as
-     *  little-endian float32 + base64-encoded — saves bandwidth for
-     *  high-D embeddings (3072-D × 1000 docs is ~3× smaller than the
-     *  JSON float-array form). */
-    encoding_format?: "float" | "base64";
-    /** Truncate the output vector. text-embedding-3-* only — other
-     *  models reject. */
-    dimensions?: number;
-}
-interface Embedding {
-    object: "embedding";
-    /** Vector. When `encoding_format` was "float" (default), this is
-     *  `number[]`. When "base64", this is the encoded `string`. */
-    embedding: number[] | string;
-    index: number;
-}
-/** OpenAI's usage block plus the gateway's billing extension
- *  (`total_cost` in USD).
- *
- *  Shape parallels the `Usage` type used by chat / image / video so
- *  callers can read `.total_cost` on every response uniformly. */
-interface EmbeddingsUsage extends Usage {
-    prompt_tokens: number;
-    total_tokens: number;
-}
-interface EmbeddingsResponse {
-    object: "list";
-    data: Embedding[];
-    model: string;
-    usage: EmbeddingsUsage;
-}
-declare class EmbeddingsService {
-    private readonly transport;
-    private readonly events;
-    constructor(transport: Transport, events: SDKEvents);
-    /**
-     * Create one or more embeddings.
-     *
-     * ```ts
-     * const r = await client.embeddings.create("text-embedding-3-small", {
-     *   input: ["alpha", "beta"],
-     *   dimensions: 1536,
-     * });
-     * for (const e of r.data) {
-     *   console.log(e.index, (e.embedding as number[]).slice(0, 4));
-     * }
-     * console.log(`Cost: $${r.usage.total_cost.toFixed(6)}`);
-     * ```
-     */
-    create(model: string, params: EmbeddingsParams, init?: {
-        signal?: AbortSignal;
-    }): Promise<EmbeddingsResponse>;
-}
-
-/** How a sender words a send: "edit" (work on it) or "open" (show it). */
-type HandoffAction = "open" | "edit";
-/** An app that takes a file type (`client.apps.receivers`). */
-interface ReceiverApp {
-    slug: string;
-    name: string;
-    icon_url: string;
-    /** Where the app runs (https://<slug>.runapps.dev). */
-    url: string;
-    /** The actions it offers for the type: "edit", "open". */
-    actions: HandoffAction[];
-}
-/** A file in a handoff: a files-host link and what it is. */
-interface HandoffFile {
-    url: string;
-    name: string;
-    type: string;
-    size?: number;
-}
-/** A file to send: a path in this app's storage, a Blob, or a link on the
- *  files host this app already holds (a signed or public link). */
-type HandoffSource = {
-    path: string;
-    name?: string;
-    type?: string;
-} | {
-    blob: Blob;
-    name: string;
-    type?: string;
-} | {
-    url: string;
-    name: string;
-    type?: string;
-    size?: number;
-};
-interface SendOptions {
-    files: HandoffSource[];
-    /** "edit" (default) or "open": how the receiver is asked to treat it. */
-    action?: HandoffAction;
-}
-/**
- * What a receive handler may answer besides doing the work:
- *  - `"later"`: the user put it off. It stays in the inbox and is offered
- *    again the next time the app starts (not to the other tabs now).
- *  - `"pass"`: not here (e.g. no document open in this tab). It stays, and
- *    another open tab of the app may take it.
- * Returning anything else (or nothing) means taken: it leaves the inbox.
- */
-type ReceiveAnswer = "later" | "pass" | void | undefined | unknown;
-interface ReceiveOptions {
-    /** Ask the user first, in a small dialog the SDK shows ("<app> sent you
-     *  2 files — Receive / Later / Ignore"); the handler runs only on
-     *  Receive. Apps that ask in their own UI leave this off and answer
-     *  "later" from the handler. */
-    confirm?: boolean;
-}
-/** Files another app sent this one (`client.apps.onReceive`). */
-interface ReceivedHandoff {
-    id: string;
-    /** The sending app (slug). */
-    from: string;
-    action: HandoffAction;
-    files: HandoffFile[];
-    /** Copy file `index` into this app's storage at `path`, server side
-     *  (the bytes do not pass through the browser). */
-    importTo(path: string, index?: number): Promise<FileObject>;
-    /** Download file `index`. */
-    blob(index?: number): Promise<Blob>;
-    /** The sending app's name and icon, for "Received from …". */
-    fromApp(): Promise<{
-        name: string;
-        icon_url: string;
-    }>;
-}
-/** The wire form of a handoff, in the inbox page's URL fragment. */
-interface HandoffPayload {
-    v: 2;
-    id: string;
-    from: string;
-    action: HandoffAction;
-    files: HandoffFile[];
-}
-declare function encodeHandoff(obj: unknown): string;
-declare function decodeHandoff(s: string): unknown;
-/** The slug of an app page's own host, or "" off the platform's hosts
- *  (`<slug>.runapps.dev`, or `<slug>.localhost` in local development). */
-declare function appSlugOf(hostname: string): string;
-/** Where another app runs, seen from this page: the same scheme, domain
- *  and port, with that app's slug as the subdomain. */
-declare function appOriginFrom(pageOrigin: string, slug: string): string;
-/** Whether an origin is an app host. */
-declare function isAppOrigin(origin: string): boolean;
-/** Whether a sent link points at the platform's files host (or, from a
- *  local app page, the local backend). */
-declare function isFilesURL(url: string, local: boolean): boolean;
-/** Validates a handoff as it arrives; null when anything is off. */
-declare function parseHandoffPayload(raw: unknown, local: boolean): HandoffPayload | null;
-/**
- * App handoff: send files to another app on the platform, and receive what
- * other apps send this one.
- *
- * ```ts
- * // Send: which apps edit a video, then send one from a click.
- * const apps = await client.apps.receivers({ type: "video/mp4" });
- * button.onclick = () => client.apps.send(apps[0].slug, { files: [{ path: "clips/a.mp4" }] });
- *
- * // Receive: whatever another app sends, now or while this app was closed.
- * client.apps.onReceive(async (h) => {
- *   const obj = await h.importTo("received/" + h.files[0].name);
- *   addToDocument(obj);
- * });
- * ```
- *
- * An app declares what it takes in its bundle.json:
- * `{"receives": [{"types": ["video/*"], "action": "edit"}]}`.
- */
-declare class AppsService {
-    private transport;
-    private files;
-    private readonly project;
-    private readonly signedIn;
-    private readonly local;
-    private handlers;
-    private delivering;
-    private listening;
-    private watchingDownloads;
-    constructor(transport: Transport, files: FilesService, project: string | undefined, signedIn: () => boolean);
-    /** This app's slug: its host's subdomain, else the `project` option. */
-    get self(): string;
-    /**
-     * The apps that take a file type, as their bundles declare, in library
-     * order and the page's language; this app is left out. Signed in, the
-     * list also has the unlisted apps the user has.
-     */
-    receivers(opts: {
-        type: string;
-        action?: HandoffAction;
-        signal?: AbortSignal;
-    }): Promise<ReceiverApp[]>;
-    /**
-     * Send files to another app. Call it straight from the click that asks
-     * for it: the app's inbox opens in a new tab (that needs the user
-     * gesture), so the window is opened first and pointed at the inbox once
-     * the links are signed. If the app is already open in a tab, that tab
-     * takes the files and the new tab says so; otherwise the new tab becomes
-     * the app.
-     */
-    send(to: string, opts: SendOptions): Promise<{
-        id: string;
-    }>;
-    /**
-     * Receive what other apps send this one: each handoff once, whether it
-     * arrives now (in this tab or, with the app open in several tabs, in one
-     * of them) or arrived while the app was closed. Nothing is taken without
-     * the app saying so: with `confirm: true` the SDK asks the user first;
-     * otherwise the handler decides, and may answer "later" (the user put it
-     * off: offered again at the next start) or "pass" (not here: another
-     * tab may take it). A handoff leaves the inbox once a handler is done
-     * with it; a handler that throws leaves it for later too.
-     */
-    onReceive(handler: (h: ReceivedHandoff) => ReceiveAnswer, opts?: ReceiveOptions): () => void;
-    /**
-     * The standard "Send to…" button, for an app's export panel (next to its
-     * Download / Save buttons) — every app puts the same control in the same
-     * kind of place. It lists the apps that take `type`, stays hidden when
-     * there are none, and sends from the click (a new tab opens there).
-     * `files` may be a function, read at click time, for a panel whose file
-     * changes; it must return synchronously (the click must not await).
-     * Pass `className` to look like the app's own buttons.
-     */
-    sendButton(opts: {
-        type: string;
-        files: HandoffSource[] | (() => HandoffSource[]);
-        action?: HandoffAction;
-        className?: string;
-        label?: string;
-        /** A send icon before the label (default true), sized to the text. */
-        icon?: boolean;
-        onSent?: (app: ReceiverApp) => void;
-        onError?: (e: unknown) => void;
-    }): HTMLElement;
-    /**
-     * After the app downloads a file (an export, a "Save to device"), offer
-     * to send it on: a small card in the corner — "<file> · Send to… · ×" —
-     * the same in every app, shown only when some app takes the file's type
-     * and not for a file the app already shows a sendButton for. It notices
-     * downloads made the usual way (a link with `download` to a blob: or
-     * data: URL, clicked or dispatched), so an app needs only this call.
-     */
-    watchDownloads(): void;
-    /**
-     * Offer to send a file the app just made — saved to the user's storage,
-     * say, rather than downloaded: the same corner card watchDownloads shows
-     * after a download ("Exported <file> · Send to… · ×"), only when some
-     * app takes the type, and not for a file a sendButton already offers.
-     * Call it once the export has succeeded.
-     */
-    offer(blob: Blob, name: string): void;
-    /** Removes a handoff from the inbox without taking it. */
-    dismiss(id: string): void;
-    /** Handoffs waiting for this app (sent while it was closed, or not yet
-     *  taken), without taking them. An app checks it at start, to skip its
-     *  start screen or last document when it was opened to receive files. */
-    waiting(): {
-        id: string;
-        from: string;
-        action: HandoffAction;
-        files: HandoffFile[];
-    }[];
-    /** Hears the inbox page (BroadcastChannel) and other tabs (storage). */
-    private listen;
-    /**
-     * Hands one inbox entry to the handlers. Every open tab hears of it, so
-     * tabs take turns under a lock named after the handoff (Web Locks,
-     * shared by the origin's tabs): the one holding it reads the entry again
-     * — another tab may have taken it — and only a tab whose handlers all
-     * succeed removes it.
-     */
-    private deliver;
-    /** `sweep`: the start-up pass, which also offers what was put off;
-     *  live arrivals skip it, so "Later" in one tab is not asked in the
-     *  next one. */
-    private deliverLocked;
-    private received;
-    /** Drops inbox entries older than a week. */
-    private prune;
-    /**
-     * Deletes what earlier sends stored under handoff/ once its link has
-     * expired: the receiving app has its own copy by then, or never will.
-     * At most once a day, and only in an app that has stored some.
-     */
-    private sweepSent;
-    /** Links for the files to send; paths are signed, blobs stored first. */
-    private prepare;
 }
 
 /**
@@ -3386,8 +3124,6 @@ declare class BrowserAuth {
     /** Resolves on the next click, tap or key press anywhere in the page. */
     private waitForUserGesture;
     private waitForPopupToken;
-    /** Inside the popup, after the token landed: close, or say so. */
-    private finishPopup;
     /**
      * Build the `/api/sdk/grant?…` URL the user is redirected to.  Split
      * out so tests can assert URL formation without a `window` context;
@@ -3439,6 +3175,538 @@ declare class BrowserAuth {
      *  in-flight state.  Uses `noopener,noreferrer` so the new tab
      *  can't reach back into the bundle window via `window.opener`. */
     private renderBadge;
+}
+
+/** Where an opened or saved file is: the app's folder in the drive, the
+ *  app's own data, somewhere the user chose in the drive, or this device. */
+type DriveWhere = "drive" | "app" | "picked" | "device";
+/** Whose a chosen file is: the user's own, or a team's. */
+interface DriveFrom {
+    kind: "mine" | "team";
+    team?: {
+        id: string;
+        name: string;
+    };
+}
+interface DriveOptions {
+    /** Top folders of `client.files` the file window leaves out: the app's
+     *  own data, which nobody should open by hand. `true` leaves all of it out. */
+    hide?: string[] | true;
+}
+interface DriveOpenOptions {
+    /** MIME types ("image/*") and endings (".psd"), as `<input accept>`. */
+    accept?: string | string[];
+    multiple?: boolean;
+    /** For "From this device": `<input capture>`. */
+    capture?: string;
+}
+interface DriveSaveAsOptions {
+    /** The name suggested; its ending is kept when the user leaves it out.
+     *  It may start with a folder ("Exports/report.pdf"). */
+    name: string;
+    type?: string;
+    /** Leave out "Save to this device". */
+    device?: boolean;
+}
+interface DriveSaveOptions {
+    /** The file's name in the app's folder; may start with a folder. A name
+     *  that is taken becomes "name (2).ext". */
+    name: string;
+    type?: string;
+    /** The corner note that says where it went (default true, in a page). */
+    note?: boolean;
+    onProgress?: OnUploadProgress;
+    signal?: AbortSignal;
+}
+interface DrivePickOptions {
+    accept?: string | string[];
+    multiple?: boolean;
+    /** Ask to write the files back too (`file.save`), for a day. */
+    write?: boolean;
+}
+/** What the save window gives for a chosen place. */
+interface DrivePlace {
+    name: string;
+    from: DriveFrom;
+    /** Writes the file there. Once, within 15 minutes. */
+    put(body: Blob | string, opts?: {
+        type?: string;
+        onProgress?: OnUploadProgress;
+        signal?: AbortSignal;
+    }): Promise<DriveFile>;
+    /** The same with bytes the server fetches (a result's link). */
+    putFromURL(url: string, opts?: {
+        type?: string;
+    }): Promise<DriveFile>;
+}
+/** A file as the server lends it (gateway/drive_grants.go). */
+interface LentFile {
+    name: string;
+    size: number;
+    type: string;
+    modified?: string;
+    etag: string;
+    url: string;
+    grant?: string;
+    expires_at: number;
+    from?: DriveFrom;
+}
+/**
+ * A file the user opened or saved, wherever it is. The app reads it and
+ * saves it back the same way for every place.
+ */
+declare class DriveFile {
+    private readonly drive;
+    readonly where: DriveWhere;
+    name: string;
+    size: number;
+    type: string;
+    modified: Date | undefined;
+    /** Its path in `drive.files` ("drive") or `client.files` ("app"). */
+    readonly path: string | undefined;
+    readonly from: DriveFrom | undefined;
+    private etag;
+    private url;
+    private grant;
+    private local;
+    /** @internal */
+    constructor(drive: DriveService, where: DriveWhere, f: {
+        name: string;
+        size?: number;
+        type?: string;
+        modified?: Date;
+        path?: string;
+        etag?: string;
+        url?: string;
+        grant?: string;
+        from?: DriveFrom;
+        local?: Blob;
+    });
+    /** Whether `save` writes it back where it is. A file of this device, or
+     *  one the user may only read, is saved with `drive.saveAs`. */
+    get canSave(): boolean;
+    /** Its address on the files host, for a small picture. @internal */
+    get publicURL(): string | undefined;
+    /** The same file, moved: this handle follows it. @internal */
+    follow(to: DriveFile): void;
+    /** A name to keep (a recent-files list, the document last open) and give
+     *  back to `drive.at()`: "drive:/Reports/plan.docx". Null for what cannot
+     *  be reached again later. */
+    get ref(): string | null;
+    blob(opts?: {
+        signal?: AbortSignal;
+    }): Promise<Blob>;
+    file(opts?: {
+        signal?: AbortSignal;
+    }): Promise<File>;
+    text(opts?: {
+        signal?: AbortSignal;
+    }): Promise<string>;
+    /**
+     * Writes it back where it is. When someone else (another device, a team
+     * member) has changed it since it was read, the user is asked first: the
+     * answer is false when they keep the other version. `force` replaces it
+     * without asking; with no page to ask in, the write fails with a 412.
+     */
+    save(body: Blob | string, opts?: {
+        force?: boolean;
+        type?: string;
+        onProgress?: OnUploadProgress;
+        signal?: AbortSignal;
+    }): Promise<boolean>;
+    private write;
+    /** The version there now; "" when the file is gone. */
+    private current;
+}
+declare class DriveService {
+    private readonly transport;
+    private readonly appFiles;
+    private readonly project;
+    private readonly options;
+    private readonly auth;
+    private readonly sendButton?;
+    /** The app's own folder in the user's drive (我的网盘/<app>): the same
+     *  calls as `client.files`. What the user makes with the app goes here,
+     *  with a name a person would give it. */
+    readonly files: FilesService;
+    /** @internal */
+    constructor(transport: Transport, appFiles: FilesService, project: string | undefined, events: SDKEvents | undefined, filesBase: string | false | undefined, options?: DriveOptions, auth?: BrowserAuth | null, sendButton?: ((blob: Blob, name: string, done: () => void) => HTMLElement) | undefined);
+    /**
+     * Saves a file in the app's folder without asking anything, and shows in
+     * the page's corner where it went, with "Open" and "Change place…". A
+     * name that is taken gets a number. For an export button; `saveAs` asks.
+     */
+    save(body: Blob | string, opts: DriveSaveOptions): Promise<DriveFile>;
+    /**
+     * The same with a file the server fetches itself: a model's result, a
+     * file's `url`. Nothing passes through the page, so a long video is kept
+     * in a moment.
+     */
+    saveFromURL(url: string, opts: Omit<DriveSaveOptions, "onProgress">): Promise<DriveFile>;
+    /** The corner note of a saved file; with the bytes it can be sent on to another app too. */
+    private noteSaved;
+    /** Writes a new file, numbering its name when taken. */
+    private create;
+    private numberedWrite;
+    /** The drive page at a folder of the app's: an address for a link. */
+    private pageOf;
+    /** A saved file moved to a place the user chooses; null when they don't. */
+    private elsewhere;
+    /** The file a `ref` names. Nothing is asked of the server until it is
+     *  read, which throws a 404 when it is no longer there. */
+    at(ref: string): DriveFile;
+    /** The files the user last changed, newest first: the app's folder in the
+     *  drive, and the app's own data of before there was a drive. */
+    recent(opts?: {
+        accept?: string | string[];
+        limit?: number;
+    }): Promise<DriveFile[]>;
+    /** Everything in one of the two folders that a person may see. @internal */
+    listed(where: "drive" | "app"): Promise<DriveFile[]>;
+    /**
+     * The platform's window for opening files: the app's folder in the drive,
+     * what the app stored before there was a drive, this device, and
+     * "Elsewhere…" for the rest of the drive and the user's teams. Answers the
+     * files chosen, [] when the user closes it.
+     */
+    open(opts?: DriveOpenOptions): Promise<DriveFile[]>;
+    /**
+     * The window for saving: a name and a folder in the app's folder, this
+     * device, or "Elsewhere…". Answers the saved file (keep it: its `save`
+     * writes there again), or null when the user closes it. `body` may be a
+     * function, called with the name once the user has chosen, for a file
+     * that takes work to make. A write that fails is told in the window.
+     */
+    saveAs(body: Blob | string | ((name: string) => Blob | Promise<Blob>), opts: DriveSaveAsOptions): Promise<DriveFile | null>;
+    private env;
+    /**
+     * Lets the user choose files anywhere in their drive or their teams', in
+     * a window of the platform's site. Call it from a click: a window opens.
+     * The app can read what was chosen for a day, and write it back too with
+     * `write: true` where the user may. [] when they close it.
+     */
+    pick(opts?: DrivePickOptions): Promise<DriveFile[]>;
+    /** Lets the user choose a name and a place anywhere in their drive or
+     *  their teams' for one file; null when they close the window. */
+    pickSave(opts: {
+        name: string;
+        size?: number;
+    }): Promise<DrivePlace | null>;
+    private ask;
+    /** @internal */
+    filesOf(where: DriveWhere): FilesService;
+    /** @internal */
+    fetchLent(url: string, signal?: AbortSignal): Promise<Response>;
+    /** @internal */
+    writeGrant(grant: string, blob: Blob, opts: {
+        etag?: string;
+        onProgress?: OnUploadProgress;
+        signal?: AbortSignal;
+    }): Promise<LentFile>;
+    private stored;
+    private lent;
+    /** An error of a file read or write in a sentence for the user, in the
+     *  page's language. */
+    explain(err: unknown): string;
+}
+
+interface EmbeddingsParams {
+    /** Single string OR array of strings — gateway forwards either
+     *  shape verbatim. Passing a string returns `data: [{...}]` (1
+     *  element), passing an array returns one element per input. */
+    input: string | string[];
+    /** OpenAI per-end-user observability tag. */
+    user?: string;
+    /** "float" (default) or "base64". `base64` packs vectors as
+     *  little-endian float32 + base64-encoded — saves bandwidth for
+     *  high-D embeddings (3072-D × 1000 docs is ~3× smaller than the
+     *  JSON float-array form). */
+    encoding_format?: "float" | "base64";
+    /** Truncate the output vector. text-embedding-3-* only — other
+     *  models reject. */
+    dimensions?: number;
+}
+interface Embedding {
+    object: "embedding";
+    /** Vector. When `encoding_format` was "float" (default), this is
+     *  `number[]`. When "base64", this is the encoded `string`. */
+    embedding: number[] | string;
+    index: number;
+}
+/** OpenAI's usage block plus the gateway's billing extension
+ *  (`total_cost` in USD).
+ *
+ *  Shape parallels the `Usage` type used by chat / image / video so
+ *  callers can read `.total_cost` on every response uniformly. */
+interface EmbeddingsUsage extends Usage {
+    prompt_tokens: number;
+    total_tokens: number;
+}
+interface EmbeddingsResponse {
+    object: "list";
+    data: Embedding[];
+    model: string;
+    usage: EmbeddingsUsage;
+}
+declare class EmbeddingsService {
+    private readonly transport;
+    private readonly events;
+    constructor(transport: Transport, events: SDKEvents);
+    /**
+     * Create one or more embeddings.
+     *
+     * ```ts
+     * const r = await client.embeddings.create("text-embedding-3-small", {
+     *   input: ["alpha", "beta"],
+     *   dimensions: 1536,
+     * });
+     * for (const e of r.data) {
+     *   console.log(e.index, (e.embedding as number[]).slice(0, 4));
+     * }
+     * console.log(`Cost: $${r.usage.total_cost.toFixed(6)}`);
+     * ```
+     */
+    create(model: string, params: EmbeddingsParams, init?: {
+        signal?: AbortSignal;
+    }): Promise<EmbeddingsResponse>;
+}
+
+/** How a sender words a send: "edit" (work on it) or "open" (show it). */
+type HandoffAction = "open" | "edit";
+/** An app that takes a file type (`client.apps.receivers`). */
+interface ReceiverApp {
+    slug: string;
+    name: string;
+    icon_url: string;
+    /** Where the app runs (https://<slug>.runapps.dev). */
+    url: string;
+    /** The actions it offers for the type: "edit", "open". */
+    actions: HandoffAction[];
+}
+/** A file in a handoff: a files-host link and what it is. */
+interface HandoffFile {
+    url: string;
+    name: string;
+    type: string;
+    size?: number;
+}
+/** A file to send: a path in this app's storage, a Blob, or a link on the
+ *  files host this app already holds (a signed or public link). */
+type HandoffSource = {
+    path: string;
+    name?: string;
+    type?: string;
+} | {
+    blob: Blob;
+    name: string;
+    type?: string;
+} | {
+    url: string;
+    name: string;
+    type?: string;
+    size?: number;
+};
+interface SendOptions {
+    files: HandoffSource[];
+    /** "edit" (default) or "open": how the receiver is asked to treat it. */
+    action?: HandoffAction;
+}
+/**
+ * What a receive handler may answer besides doing the work:
+ *  - `"later"`: the user put it off. It stays in the inbox and is offered
+ *    again the next time the app starts (not to the other tabs now).
+ *  - `"pass"`: not here (e.g. no document open in this tab). It stays, and
+ *    another open tab of the app may take it.
+ * Returning anything else (or nothing) means taken: it leaves the inbox.
+ */
+type ReceiveAnswer = "later" | "pass" | void | undefined | unknown;
+interface ReceiveOptions {
+    /** Ask the user first, in a small dialog the SDK shows ("<app> sent you
+     *  2 files — Receive / Later / Ignore"); the handler runs only on
+     *  Receive. Apps that ask in their own UI leave this off and answer
+     *  "later" from the handler. */
+    confirm?: boolean;
+}
+/** Files another app sent this one (`client.apps.onReceive`). */
+interface ReceivedHandoff {
+    id: string;
+    /** The sending app (slug). */
+    from: string;
+    action: HandoffAction;
+    files: HandoffFile[];
+    /** Copy file `index` into this app's storage at `path`, server side
+     *  (the bytes do not pass through the browser). */
+    importTo(path: string, index?: number): Promise<FileObject>;
+    /** Download file `index`. */
+    blob(index?: number): Promise<Blob>;
+    /** The sending app's name and icon, for "Received from …". */
+    fromApp(): Promise<{
+        name: string;
+        icon_url: string;
+    }>;
+}
+/** The wire form of a handoff, in the inbox page's URL fragment. */
+interface HandoffPayload {
+    v: 2;
+    id: string;
+    from: string;
+    action: HandoffAction;
+    files: HandoffFile[];
+}
+declare function encodeHandoff(obj: unknown): string;
+declare function decodeHandoff(s: string): unknown;
+/** The slug of an app page's own host, or "" off the platform's hosts
+ *  (`<slug>.runapps.dev`, or `<slug>.localhost` in local development). */
+declare function appSlugOf(hostname: string): string;
+/** Where another app runs, seen from this page: the same scheme, domain
+ *  and port, with that app's slug as the subdomain. */
+declare function appOriginFrom(pageOrigin: string, slug: string): string;
+/** Whether an origin is an app host. */
+declare function isAppOrigin(origin: string): boolean;
+/** Whether a sent link points at the platform's files host (or, from a
+ *  local app page, the local backend). */
+declare function isFilesURL(url: string, local: boolean): boolean;
+/** Validates a handoff as it arrives; null when anything is off. */
+declare function parseHandoffPayload(raw: unknown, local: boolean): HandoffPayload | null;
+/**
+ * App handoff: send files to another app on the platform, and receive what
+ * other apps send this one.
+ *
+ * ```ts
+ * // Send: which apps edit a video, then send one from a click.
+ * const apps = await client.apps.receivers({ type: "video/mp4" });
+ * button.onclick = () => client.apps.send(apps[0].slug, { files: [{ path: "clips/a.mp4" }] });
+ *
+ * // Receive: whatever another app sends, now or while this app was closed.
+ * client.apps.onReceive(async (h) => {
+ *   const obj = await h.importTo("received/" + h.files[0].name);
+ *   addToDocument(obj);
+ * });
+ * ```
+ *
+ * An app declares what it takes in its bundle.json:
+ * `{"receives": [{"types": ["video/*"], "action": "edit"}]}`.
+ */
+declare class AppsService {
+    private transport;
+    private files;
+    private readonly project;
+    private readonly signedIn;
+    private readonly local;
+    private handlers;
+    private delivering;
+    private listening;
+    private watchingDownloads;
+    /** Puts a file in the app's drive folder; set by the client. @internal */
+    saveToDrive: ((blob: Blob, name: string) => Promise<void>) | null;
+    constructor(transport: Transport, files: FilesService, project: string | undefined, signedIn: () => boolean);
+    /** This app's slug: its host's subdomain, else the `project` option. */
+    get self(): string;
+    /**
+     * The apps that take a file type, as their bundles declare, in library
+     * order and the page's language; this app is left out. Signed in, the
+     * list also has the unlisted apps the user has.
+     */
+    receivers(opts: {
+        type: string;
+        action?: HandoffAction;
+        signal?: AbortSignal;
+    }): Promise<ReceiverApp[]>;
+    /**
+     * Send files to another app. Call it straight from the click that asks
+     * for it: the app's inbox opens in a new tab (that needs the user
+     * gesture), so the window is opened first and pointed at the inbox once
+     * the links are signed. If the app is already open in a tab, that tab
+     * takes the files and the new tab says so; otherwise the new tab becomes
+     * the app.
+     */
+    send(to: string, opts: SendOptions): Promise<{
+        id: string;
+    }>;
+    /**
+     * Receive what other apps send this one: each handoff once, whether it
+     * arrives now (in this tab or, with the app open in several tabs, in one
+     * of them) or arrived while the app was closed. Nothing is taken without
+     * the app saying so: with `confirm: true` the SDK asks the user first;
+     * otherwise the handler decides, and may answer "later" (the user put it
+     * off: offered again at the next start) or "pass" (not here: another
+     * tab may take it). A handoff leaves the inbox once a handler is done
+     * with it; a handler that throws leaves it for later too.
+     */
+    onReceive(handler: (h: ReceivedHandoff) => ReceiveAnswer, opts?: ReceiveOptions): () => void;
+    /**
+     * The standard "Send to…" button, for an app's export panel (next to its
+     * Download / Save buttons) — every app puts the same control in the same
+     * kind of place. It lists the apps that take `type`, stays hidden when
+     * there are none, and sends from the click (a new tab opens there).
+     * `files` may be a function, read at click time, for a panel whose file
+     * changes; it must return synchronously (the click must not await).
+     * Pass `className` to look like the app's own buttons.
+     */
+    sendButton(opts: {
+        type: string;
+        files: HandoffSource[] | (() => HandoffSource[]);
+        action?: HandoffAction;
+        className?: string;
+        label?: string;
+        /** A send icon before the label (default true), sized to the text. */
+        icon?: boolean;
+        onSent?: (app: ReceiverApp) => void;
+        onError?: (e: unknown) => void;
+    }): HTMLElement;
+    /**
+     * After the app downloads a file (an export, a "Save to device"), offer
+     * to send it on: a small card in the corner — "<file> · Send to… · ×" —
+     * the same in every app, shown only when some app takes the file's type
+     * and not for a file the app already shows a sendButton for. It notices
+     * downloads made the usual way (a link with `download` to a blob: or
+     * data: URL, clicked or dispatched), so an app needs only this call.
+     */
+    watchDownloads(): void;
+    /**
+     * Offer to send a file the app just made — saved to the user's storage,
+     * say, rather than downloaded: the same corner card watchDownloads shows
+     * after a download ("Exported <file> · Send to… · ×"), only when some
+     * app takes the type, and not for a file a sendButton already offers.
+     * Call it once the export has succeeded.
+     */
+    offer(blob: Blob, name: string): void;
+    /** Removes a handoff from the inbox without taking it. */
+    dismiss(id: string): void;
+    /** Handoffs waiting for this app (sent while it was closed, or not yet
+     *  taken), without taking them. An app checks it at start, to skip its
+     *  start screen or last document when it was opened to receive files. */
+    waiting(): {
+        id: string;
+        from: string;
+        action: HandoffAction;
+        files: HandoffFile[];
+    }[];
+    /** Hears the inbox page (BroadcastChannel) and other tabs (storage). */
+    private listen;
+    /**
+     * Hands one inbox entry to the handlers. Every open tab hears of it, so
+     * tabs take turns under a lock named after the handoff (Web Locks,
+     * shared by the origin's tabs): the one holding it reads the entry again
+     * — another tab may have taken it — and only a tab whose handlers all
+     * succeed removes it.
+     */
+    private deliver;
+    /** `sweep`: the start-up pass, which also offers what was put off;
+     *  live arrivals skip it, so "Later" in one tab is not asked in the
+     *  next one. */
+    private deliverLocked;
+    private received;
+    /** Drops inbox entries older than a week. */
+    private prune;
+    /**
+     * Deletes what earlier sends stored under handoff/ once its link has
+     * expired: the receiving app has its own copy by then, or never will.
+     * At most once a day, and only in an app that has stored some.
+     */
+    private sweepSent;
+    /** Links for the files to send; paths are signed, blobs stored first. */
+    private prepare;
 }
 
 /** A file in an app's public folder. */
@@ -4476,6 +4744,12 @@ interface ClientOptions {
      */
     sync?: boolean | SyncOptions;
     /**
+     * The user's drive (`client.drive`). `hide` names the top folders of
+     * `client.files` that hold the app's own data, so the file window does
+     * not list them; `true` leaves all of the app's data out of it.
+     */
+    drive?: DriveOptions;
+    /**
      * Keep the screen on while the app works. **On by default** in a
      * browser that can (the Screen Wake Lock API): while a reply streams,
      * a realtime session is open, a job is being waited for or a file
@@ -4540,6 +4814,13 @@ declare class RunApps {
     /** Teams the user is in: `list()`, `get(id)`; each team's `files` is the
      *  app's folder in it, shared with the other members. */
     readonly spaces: SpacesService;
+    /**
+     * The user's drive (网盘): what they make and keep. `drive.files` is the
+     * app's own folder there, `drive.save()` puts a file in it, `drive.open()`
+     * and `drive.saveAs()` are the platform's file window, and `drive.pick()`
+     * reaches the rest of the drive and the user's teams.
+     */
+    readonly drive: DriveService;
     /** The platform's tools (web search, reading pages): `list`, `call`, and `chat.create({ platformTools })`. */
     readonly tools: ToolsService;
     /** Search and read the web from code. */
@@ -4629,12 +4910,14 @@ interface Me {
     name: string;
     /** Feature names the platform enabled for this user. */
     features: string[];
+    /** The most one stored file may hold, in bytes. */
+    max_file_bytes?: number;
     /** Whether they created the app this client is bound to. */
     is_creator?: boolean;
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.38.0";
+declare const SDK_VERSION = "0.39.0";
 
 /**
  * In-memory session-scoped activity index — turns the raw event
@@ -5106,4 +5389,4 @@ declare function decodeMediaUrl(url: string): Promise<{
     contentType: string;
 }>;
 
-export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, Space, type SpaceChange, type SpaceChanges, type SpaceInfo, type SpaceMember, type SpaceOp, type SpaceRole, SpacesService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
+export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, DriveFile, type DriveFrom, type DriveOpenOptions, type DriveOptions, type DrivePickOptions, type DrivePlace, type DriveSaveAsOptions, type DriveSaveOptions, DriveService, type DriveWhere, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, Space, type SpaceChange, type SpaceChanges, type SpaceInfo, type SpaceMember, type SpaceOp, type SpaceRole, SpacesService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type Vendor, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };

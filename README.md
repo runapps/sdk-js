@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.38.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.39.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -451,6 +451,49 @@ const link = `https://${location.host}/answer.html#${linkId}/${t.token}`;
 ```
 
 See [Routes with a file token](#routes-with-a-file-token) for the other half.
+
+## The user's drive
+
+Every user has a drive (我的网盘) on the platform, and each app has a folder of its own in it: `client.drive` (SDK 0.39). It is where what the user makes belongs, since they see it on the [Drive page](https://www.runapps.ai/dashboard/drive) and can open it in any other app. One question decides where a file goes:
+
+- **Can another app do something with this file taken alone?** A document, a picture, an exported video: the drive.
+- **Does only your app understand it?** Settings, caches, drafts, a project made of many small files: `client.files`, as before.
+
+```ts
+// Your folder in the drive: the same calls as client.files, no window, no question.
+await client.drive.files.put("Q3.xlsx", blob);
+const { files } = await client.drive.files.list();
+
+// An export: saved at once, a taken name numbered, and a note in the corner says where it went.
+await client.drive.save(video, { name: "Film.mp4" });
+await client.drive.saveFromURL(result.video_url, { name: "Film.mp4" });   // the platform fetches it, nothing passes through the page
+```
+
+`save` needs no click, so it also works when a long export ends on its own; a browser would block a window then.
+
+**The file window.** Use it in place of `<input type="file">` and download links: your folder in the drive, the user's device, and "Elsewhere…" for the rest of their drive and their teams'.
+
+```ts
+const [file] = await client.drive.open({ accept: "image/*,.psd" });       // [] when closed; multiple: true for several
+if (file) {
+  const blob = await file.blob();                                          // or file.text(), file.file()
+  // … the user edits …
+  if (file.canSave) await file.save(edited);                               // back where it came from
+}
+
+const saved = await client.drive.saveAs(blob, { name: "Poster.png" });     // a DriveFile, or null when closed
+const pdf = await client.drive.saveAs((name) => renderPDF(name), { name: "Report.pdf" }); // made only once a place is chosen
+```
+
+A `DriveFile` has `name`, `size`, `type`, `modified`, `where` (`"drive"` your folder, `"app"` your app's own data, `"picked"` elsewhere, `"device"`), `blob()`, `file()`, `text()`, `save()` and `canSave` (false for a file of the device, or one the user may only read: use `saveAs`). `save` never writes over a version it has not seen: when the file was changed on another device or by a team member, the user is asked, and the answer is `false` if they keep the other one.
+
+To open a file again later, keep its `ref` (a string; null for a file that cannot be reached again) and give it to `client.drive.at(ref)`. `client.drive.recent({ accept, limit })` lists the files last changed, for a start screen.
+
+**What your app can reach.** Your own folder, freely. The rest of the drive only file by file, as the user chooses each in the platform's window: your app can read such a file for a day, and write that one file back where the user may. There is no way to list or search the rest. `client.drive.pick({ accept, multiple, write })` and `client.drive.pickSave({ name, size })` open that window directly; call them from a click.
+
+**Your own data stays out of the window.** It also lists what your app keeps in `client.files`, so that documents saved before there was a drive can still be opened. Name the folders that are not for people: `new RunApps({ project, drive: { hide: ["cache", "projects"] } })`, or `hide: true` for all of it.
+
+`client.drive.explain(err)` words an error for the user in the page's language. Files in the drive count in the user's storage and stay when they remove your app. File tokens cannot be signed for them.
 
 ## Public folder
 
@@ -1004,7 +1047,7 @@ const tts = await client.models.default("text_to_speech");
 const pick = defaultModel(video, "video_generation");        // same, from a list you already have
 ```
 
-`client.models.list()` and `GET /v1/models` need no key or sign-in, so an app can show its model choices before the user signs in. A client that already holds a token (signed in, or given a key) sends it along, never starting a sign-in for it, and then also gets any model the platform has opened to that user only. Leave `model` out of a request and the gateway uses the user's own preferred model, else this default; `is_default` tells an app which one that is, so it can preselect it. Prices are in pips, where 1 USD is 10,000 pips: token prices per million tokens, `fixed_cost` per image, second or call. A video model priced by resolution (Seedance) also lists `fixed_cost_by_resolution`, a second at each resolution; 1080p costs about 2.5× 720p. Each model carries `capability_tags`, such as `t2v`, `i2v`, `voice_clone` or `timestamps`; filter with `hasCapabilityTag`. Chat models list `input_modalities`; check with `acceptsModality`. A chat model also lists `score`, its [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (0–100, higher is stronger; v5.0.1, read 2026-11-19), to weigh against its price; models the index doesn't cover have none. Every model describes the request it takes in `input_schema`, a JSON Schema (2020-12) with a few `x-` extensions: fields, bounds, enums, cross-field rules (each with its message), which media goes where, and a catalogue of voices or emotions (`x-catalog`). The format, the extensions and the old → new mapping are in [docs/input-schema.md](docs/input-schema.md). `validateRequest(model, body)` returns every problem at once for a form to show; it also takes an `input_schema`, or any part of one such as `{ allOf: [rule] }` (an object without `inputs` / `constraints` / `catalog` is read as JSON Schema). `options.inputs` / `options.constraints` and `getOptionsSchema(model)` are the deprecated older form of the same thing, leaving `/v1/models` no earlier than 2027-03-01. Live prices are also on the [pricing page](https://www.runapps.ai/pricing).
+`client.models.list()` and `GET /v1/models` need no key or sign-in, so an app can show its model choices before the user signs in. A client that already holds a token (signed in, or given a key) sends it along, never starting a sign-in for it, and then also gets any model the platform has opened to that user only. Leave `model` out of a request and the gateway uses the user's own preferred model, else this default; `is_default` tells an app which one that is, so it can preselect it. Prices are in pips, where 1 USD is 10,000 pips: token prices per million tokens, `fixed_cost` per image, second or call. A video model priced by resolution (Seedance) also lists `fixed_cost_by_resolution`, a second at each resolution; 1080p costs about 2.5× 720p. Each model names its maker in `vendor` (`{ id, name, name_zh, url, icon_url }`, the icon an absolute URL; absent when the catalogue names none), not to be confused with the service that runs it. Each model carries `capability_tags`, such as `t2v`, `i2v`, `voice_clone` or `timestamps`; filter with `hasCapabilityTag`. Chat models list `input_modalities`; check with `acceptsModality`. A chat model also lists `score`, its [Artificial Analysis Intelligence Index](https://artificialanalysis.ai/) (0–100, higher is stronger; v5.0.1, read 2026-11-19), to weigh against its price; models the index doesn't cover have none. Every model describes the request it takes in `input_schema`, a JSON Schema (2020-12) with a few `x-` extensions: fields, bounds, enums, cross-field rules (each with its message), which media goes where, and a catalogue of voices or emotions (`x-catalog`). The format, the extensions and the old → new mapping are in [docs/input-schema.md](docs/input-schema.md). `validateRequest(model, body)` returns every problem at once for a form to show; it also takes an `input_schema`, or any part of one such as `{ allOf: [rule] }` (an object without `inputs` / `constraints` / `catalog` is read as JSON Schema). `options.inputs` / `options.constraints` and `getOptionsSchema(model)` are the deprecated older form of the same thing, leaving `/v1/models` no earlier than 2027-03-01. Live prices are also on the [models page](https://www.runapps.ai/models).
 
 ```ts
 validateRequest(model, { prompt, last_frame_url, duration: 20 });
@@ -1296,6 +1339,8 @@ With an app token the routes are under `/v1/files`. With a personal key, put the
 
 With a plain file token, no key: `GET`, `HEAD`, `PUT` and `DELETE` on `https://files.runapps.ai/f/<token>/<path>`, and `GET …/f/<token>/<folder>/?list&cursor=&limit=`. `PUT` honours `Content-Type`, `If-Match` and `If-None-Match: *`.
 
+The app's folder in the user's [drive](#the-users-drive) has the same routes under `/v1/drive/files` and `/v1/p/<slug>/drive/files`, without file tokens.
+
 A file object has `path`, `size`, `content_type`, `etag`, `last_modified` and `url`.
 
 ### Sign-in without the SDK
@@ -1337,6 +1382,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.chat` | `create`, `stream`, `structured` |
 | `client.models` | `list`, `default`, `slots` |
 | `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteDir`, `deleteMany`, `move`, `copy`, `batch` |
+| `client.drive` | `files` (the methods of `client.files`), `save`, `saveFromURL`, `open`, `saveAs`, `at`, `recent`, `pick`, `pickSave`, `explain`; on a file `blob`, `file`, `text`, `save` |
 | `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `submitEdit`, `waitGenerate`, `waitEdit`, `getAsyncStatus`, `getAsyncEditStatus` |
 | `client.audio` | `speech`, `speechAsync`, `submitSpeech`, `waitSpeech`, `getSpeechStatus`, `transcribe`, `transcribeAsync`, `submitTranscribe`, `waitTranscribe`, `getTranscribeStatus` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |
