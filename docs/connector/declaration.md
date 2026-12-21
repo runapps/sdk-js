@@ -233,6 +233,7 @@ A video takes long, so this one is a job. Answer at once:
 | `progress` | 0 to 100, when you know it |
 | `video_url` | The result ([Files](#files)) |
 | `last_frame_url`, `duration`, `fps`, `resolution`, `seed` | Passed on when given |
+| `attachments` | Files that come with the video, such as the 3D scene it was rendered from: up to 8 of `{ "name": "scene.glb", "url": "/files/job-17.glb" }` ([Files](#files)) |
 | `error` | Why it failed, for who asked |
 
 Keep a job and its file for an hour after it has ended. Answer `404` for a job you do not know, for example after a restart: RunApps then takes it for failed.
@@ -255,6 +256,14 @@ RunApps reads it at once, keeps it for a day, and gives the app a link of its ow
 - images: `image/png`, `image/jpeg`, `image/webp`, `image/gif`, `image/avif`
 - videos: `video/mp4`, `video/webm`, `video/quicktime`
 - sounds: `audio/mpeg`, `audio/wav`, `audio/ogg`, `audio/opus`, `audio/aac`, `audio/flac`, `audio/mp4`
+
+An attachment is known by the ending of its `name`, whatever its `Content-Type`:
+
+- 3D: `.glb`, `.blend`, `.fbx`, `.usdz`, `.obj`, `.ply`, `.stl`, `.bvh`
+- data: `.json`, `.csv`, `.txt`, `.srt`, `.vtt`, `.npz`, `.zip`
+- media: `.png`, `.jpg`, `.webp`, `.gif`, `.exr`, `.mp4`, `.webm`, `.mov`, `.mp3`, `.wav`, `.flac`, `.ogg`, `.m4a`
+
+Each needs a name of its own. The app gets `name`, `url`, `type` and `size`, and its link is always a download. An attachment that cannot be read is left out; the video still counts as made.
 
 Send a `Content-Length` with a large file: the Connector then uploads it straight to RunApps' storage. Write an MP4 with its index in front (`ffmpeg -movflags +faststart`), so that it plays while it loads.
 

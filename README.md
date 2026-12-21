@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.39.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.40.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -1159,6 +1159,8 @@ const q = await client.video.quote("Seedance 2.5", { prompt: "a gentle ocean wav
 const task = await client.video.generate("MiniMax Hailuo 2.3", { prompt: "a gentle ocean wave", duration: 5 });
 const status = await client.video.wait(task.id, { pollIntervalMs: 5000 });
 if (status.status === "succeeded") await client.files.putFromURL(`videos/${task.id}.mp4`, status.video_url);
+// Some models give files beside the video (a 3D scene, a GLB). Links last as long as the video's.
+for (const file of status.attachments ?? []) await client.files.putFromURL(`videos/${task.id}/${file.name}`, file.url);
 
 // Embeddings.
 const e = await client.embeddings.create("text-embedding-3-small", { input: ["alpha", "beta"] });

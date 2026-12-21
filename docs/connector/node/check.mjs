@@ -188,6 +188,17 @@ async function checkLink(kind, link) {
   if (kind === "video" && url.protocol !== "data:" && !size) note("without a Content-Length a large video takes a detour on its way");
 }
 
+const ATTACHED = /^[^/\\:*?"<>|.][^/\\:*?"<>|]{0,99}\.(glb|blend|fbx|usdz|obj|ply|stl|bvh|json|csv|txt|srt|vtt|npz|zip|png|jpg|webp|gif|exr|mp4|webm|mov|mp3|wav|flac|ogg|m4a)$/i;
+
+async function checkAttachment({ name, url }) {
+  must(ATTACHED.test(name ?? ""), `an attachment is named ${JSON.stringify(name)}: RunApps leaves it out`);
+  must(typeof url === "string" && url, `the attachment ${name} has no url`);
+  const at = new URL(url, origin);
+  const answer = await fetch(at, { headers: at.origin === origin ? headers : {} });
+  must(answer.ok, `the attachment ${name} answers ${answer.status}`);
+  good(`an attachment: ${name}, ${(await answer.arrayBuffer()).byteLength} bytes`);
+}
+
 const CALLS = {
   async text(model) {
     const body = sample(model);
@@ -245,6 +256,7 @@ const CALLS = {
     }
     must(job.status === "succeeded", `it failed: ${job.error}`);
     await checkLink("video", job.video_url);
+    for (const file of job.attachments ?? []) await checkAttachment(file);
   },
 };
 
