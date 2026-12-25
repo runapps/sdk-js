@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.40.1.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.41.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -102,7 +102,9 @@ throwing. Call it from a click handler so the browser allows the popup; a
 popup blocked for lack of a user gesture opens on the user's next click or
 key press, and one blocked on a real gesture falls back to the redirect.
 
-The SDK holds one token per user per app. It draws a small activity badge while it works; turn it off with `showIdentityBadge: false`, or move it with `badgePosition`.
+The SDK holds one token per user per app. While someone is signed in, the page has the **app bar**: a slim bar with three dots at one edge that opens a small window with their favourite apps, apps that go with yours, and their account (who is signed in, *Report a problem*, the calls this page has made, sign out). It is the same in every app and cannot be turned off.
+
+The bar sits at the middle of the top edge until the user moves it to another side, which then holds in all their apps. If your app keeps something at that spot, start it elsewhere: `new RunApps({ project, dockPosition: "bottom" })` (`"top"`, `"bottom"`, `"left"` or `"right"`). It is 44 px long and 7 px deep, takes the pointer on a strip of 56 by 11 px, and is only a thin line while the user types, draws or has the page full screen. Someone who has never opened it, in any app, sees a one-line note beside it. `showIdentityBadge`, `hideIdentityBadge` and `badgePosition`, from the corner badge it replaced, no longer do anything.
 
 `project` is optional on `*.runapps.dev`, where the address already says which app it is. It is required on localhost and when the client runs on a personal key. Sign-in only works on the app's own `*.runapps.dev` address and on `http://localhost`. With no key, a browser client signs the user in on its own; outside a browser there is no one to sign in, so pass `apiKey`.
 
@@ -217,7 +219,7 @@ Never put an `rk_…` key in a frontend; an app on RunApps creates its client wi
 
 ## Chat
 
-`POST /v1/chat/completions` follows the OpenAI format, streaming or not. If you leave out `model`, the user's default model is used, then the platform's; the response's `model` (every chunk's, when streaming) names the one that ran, and the badge shows that name once the call ends. `usage.total_cost` is the charge in USD; when streaming, the last chunk carries `usage`.
+`POST /v1/chat/completions` follows the OpenAI format, streaming or not. If you leave out `model`, the user's default model is used, then the platform's; the response's `model` (every chunk's, when streaming) names the one that ran, and the app bar's activity list shows that name once the call ends. `usage.total_cost` is the charge in USD; when streaming, the last chunk carries `usage`.
 
 ```ts
 for await (const chunk of client.chat.stream({ model: "Gemini 3 Flash", messages })) {
@@ -491,6 +493,15 @@ To open a file again later, keep its `ref` (a string; null for a file that canno
 
 **What your app can reach.** Your own folder, freely. The rest of the drive only file by file, as the user chooses each in the platform's window: your app can read such a file for a day, and write that one file back where the user may. There is no way to list or search the rest. `client.drive.pick({ accept, multiple, write })` and `client.drive.pickSave({ name, size })` open that window directly; call them from a click.
 
+**Publishing.** A file the user publishes can be opened in all their other apps: there the file window lists it under your app's name and icon, and the user opens it like any other. It is a copy in the `_published` folder of your folder in the drive. The window of `saveAs` has a **Publish** button beside Save, and so have the corner note after `save` and `saveFromURL`, the send menu and the after-download card, so most apps need no code; give a finished piece a button of its own with
+
+```ts
+await client.drive.publish(video, { name: "Shot 1.mp4" });   // or a DriveFile: publish(file)
+await client.drive.publishFromURL(video_url, { name: "Shot 1.mp4" });   // the server fetches it
+```
+
+What the other apps published comes back from `drive.open` as a `DriveFile` with `where: "picked"` and `from.app`. Your app works on a copy: `canSave` is false. A file of a kind your `accept` leaves out is shown greyed. `client.drive.published()` gives the same list for a picker of your own.
+
 **Your own data stays out of the window.** It also lists what your app keeps in `client.files`, so that documents saved before there was a drive can still be opened. Name the folders that are not for people: `new RunApps({ project, drive: { hide: ["cache", "projects"] } })`, or `hide: true` for all of it.
 
 `client.drive.explain(err)` words an error for the user in the page's language. Files in the drive count in the user's storage and stay when they remove your app. File tokens cannot be signed for them.
@@ -608,10 +619,11 @@ Links to paths are signed for 7 days. A `blob` has no link of its own, so it is 
 exportPanel.append(client.apps.sendButton({ type: "audio/wav", files: [{ blob, name: "mix.wav" }] }));
 
 // After a file is saved somewhere the user doesn't see it (their storage), a corner card
-// "Exported mix.wav · Send to… · ×" — the same card watchDownloads() shows after every download.
+// "Exported mix.wav · Save to drive · Publish · Send to… · ×".
 client.apps.offer(blob, "mix.wav");
-client.apps.watchDownloads();
 ```
+
+After a download (a link with `download` to a blob the page made) a signed-in user gets the same card by itself, on your app's own address. `new RunApps({ downloadCard: false })` leaves it out; `client.apps.watchDownloads()` turns it on elsewhere, on a dev server for one.
 
 **Receiving.** Nothing is taken without asking. With `confirm: true` the SDK asks the user first ("Video Studio sent you 1 file — Receive / Later / Ignore") and runs your handler only on Receive:
 
@@ -934,7 +946,7 @@ Without the SDK, the same is `POST /v1/fn/runs` `{fn, id, params, maxCost}`, `GE
 
 ## Sync
 
-RunApps Sync keeps the data an app stores in IndexedDB on every device the user signs in on, with no code for it. The SDK observes the databases the app opens, pushes committed writes a few seconds later, pulls other devices' changes whenever the page is opened, focused or comes back online, and shows the state on the badge. It is **on by default** in an app on RunApps (browser sign-in mode) and off for personal keys and Node.
+RunApps Sync keeps the data an app stores in IndexedDB on every device the user signs in on, with no code for it. The SDK observes the databases the app opens, pushes committed writes a few seconds later, pulls other devices' changes whenever the page is opened, focused or comes back online, and shows the state on the app bar. It is **on by default** in an app on RunApps (browser sign-in mode) and off for personal keys and Node.
 
 ```ts
 const client = new RunApps();                       // sync on: every database the app opens
@@ -975,7 +987,7 @@ Keep in mind:
 - **Another user signing in** on the same browser starts from their own data; the previous user's synced stores are cleared locally before the app's first read, and their unsent changes wait for them to sign in again.
 - **An edit wins over an older deletion.** A device that edits a record offline after another deleted it brings the record back. Field merges can combine fields from two writes into a record neither wrote; keep fields that must change together in one field (a nested object).
 - Writes made inside a Web Worker are not observed.
-- The badge shows the state: blue pulse while syncing, amber when offline or retrying, and the popover lists pending changes and the last sync time.
+- The app bar shows the state: it is amber when offline or retrying and turns green for a moment when a sync has moved something; *Activity*, in the account panel, has the pending changes and the last sync time.
 
 ## Keeping the screen on
 
@@ -1014,7 +1026,7 @@ What it cannot do: a page in the background loses the lock (the SDK asks again w
 
 ## Reports from your users
 
-The badge's popover has **Report a problem**. A user writes what went wrong, may attach a screenshot (captured from the page, pasted or picked; they see it before it goes) and sends it to you. You read reports on the app's publish page under *User reports*, or through the MCP tools `list_app_reports`, `get_app_report` and `resolve_app_report`. You are not told who sent one: each reporter is a short code, the same for one person within your app.
+The app bar's account panel has **Report a problem**. A user writes what went wrong, may attach a screenshot (captured from the page, pasted or picked; they see it before it goes) and sends it to you. You read reports on the app's publish page under *User reports*, or through the MCP tools `list_app_reports`, `get_app_report` and `resolve_app_report`. You are not told who sent one: each reporter is a short code, the same for one person within your app.
 
 A report also carries what the page remembered, so you can find the cause:
 
@@ -1024,7 +1036,7 @@ A report also carries what the page remembered, so you can find the cause:
 - the last 20 platform calls and how each ended
 - the browser, window size, language and SDK version
 
-Addresses in errors and stacks lose their query and fragment before they are kept. All of it stays in the page's memory until a user sends a report: the SDK sends nothing by itself. After an uncaught error the badge's dot turns red for a few minutes and the popover's row asks whether to report it.
+Addresses in errors and stacks lose their query and fragment before they are kept. All of it stays in the page's memory until a user sends a report: the SDK sends nothing by itself. After an uncaught error the bar's line turns red for a few minutes and the panel's row asks whether to report it.
 
 ```ts
 client.report.open();                                  // the SDK's window, from a button of your own
@@ -1032,7 +1044,7 @@ client.report.open({ message: "Export stopped at 80%" }); // with words already 
 await client.report.send({ message, screenshot });     // from a form of your own; screenshot is a Blob
 ```
 
-`send` needs the app's own sign-in (a report belongs to an app), takes a JPEG, PNG or WebP of 4 MB at most, and a user may send ten an hour. The window is in Chinese when the page's `<html lang>` (else the browser's language) is, in English otherwise, and so is the badge's popover.
+`send` needs the app's own sign-in (a report belongs to an app), takes a JPEG, PNG or WebP of 4 MB at most, and a user may send ten an hour. The window is in Chinese when the page's `<html lang>` (else the browser's language) is, in English otherwise, and so is the app bar.
 
 ## Models
 
@@ -1384,7 +1396,7 @@ Every call takes `{ signal }` for cancellation.
 | `client.chat` | `create`, `stream`, `structured` |
 | `client.models` | `list`, `default`, `slots` |
 | `client.files` | `put`, `putString`, `putFromURL`, `get`, `read`, `readJSON`, `stat`, `exists`, `list`, `del`, `deleteDir`, `deleteMany`, `move`, `copy`, `batch` |
-| `client.drive` | `files` (the methods of `client.files`), `save`, `saveFromURL`, `open`, `saveAs`, `at`, `recent`, `pick`, `pickSave`, `explain`; on a file `blob`, `file`, `text`, `save` |
+| `client.drive` | `files` (the methods of `client.files`), `save`, `saveFromURL`, `open`, `saveAs`, `at`, `recent`, `pick`, `pickSave`, `publish`, `published`, `explain`; on a file `blob`, `file`, `text`, `save` |
 | `client.image` | `generate`, `edit`, `generateAsync`, `editAsync`, `submitGenerate`, `submitEdit`, `waitGenerate`, `waitEdit`, `getAsyncStatus`, `getAsyncEditStatus` |
 | `client.audio` | `speech`, `speechAsync`, `submitSpeech`, `waitSpeech`, `getSpeechStatus`, `transcribe`, `transcribeAsync`, `submitTranscribe`, `waitTranscribe`, `getTranscribeStatus` |
 | `client.realtime` | `connect` → session: `on`, `send`, `appendAudio`, `commitAudio`, `mute`, `unmute`, `say`, `cancelResponse`, `update`, `sendFunctionResult`, `appendText`, `commitText`, `speak`, `close`, `closed` |

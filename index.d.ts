@@ -1,4 +1,290 @@
 /**
+ * Typed runtime event bus for SDK call telemetry.
+ *
+ * Every LLM-ish service method (chat, embeddings, image, audio, video)
+ * emits start / streamDelta / end / error events on the
+ * shared `client.events` bus so UI overlays (e.g. the bottom-right
+ * identity badge with its activity ring) can render real-time state
+ * without business code having to thread anything through.
+ *
+ * Goals:
+ *   - **Typed**: handler signatures are inferred from the event name.
+ *   - **Zero-cost when nobody listens**: no listeners → emit is a few
+ *     property reads. The browser `EventTarget` does the heavy lifting.
+ *   - **Service-agnostic**: events carry just enough context (id /
+ *     model / capability / token counts) for a generic UI to render
+ *     them without knowing which service fired the call.
+ *
+ * Why a custom wrapper instead of `EventTarget` directly:
+ *   - The native API is untyped (`addEventListener("foo", anyHandler)`).
+ *   - Browser CustomEvent's `detail` payload trick is awkward to read.
+ *   - Subscribers want an `off()` closure, not a separate
+ *     `removeEventListener` call with the same callback reference.
+ */
+/** Capability bucket of the calling service, mirroring /v1/models. */
+type SDKCapability = "text" | "vision" | "embedding" | "image_generation" | "image_edit" | "text_to_speech" | "speech_to_text" | "video_generation"
+/** Pictures taken out of a video (`video.frames`). */
+ | "video_frames"
+/** A realtime voice session (`client.realtime`). */
+ | "realtime"
+/** A platform tool call (`client.tools`, `client.web`); `model` is the tool's name. */
+ | "tool"
+/** A file-space call (`client.files`). Shown on the badge while in
+ *  flight and on failure, but not listed or charged per call. */
+ | "files";
+/** Fired the moment a request hits the wire. */
+interface RequestStartEvent {
+    /** Stable id correlating start → end/error events for one call. */
+    id: string;
+    /** Model name the caller asked for (NOT the upstream id); a call that
+     *  named none says "default model" until its end event, which carries
+     *  the catalogue name the gateway answered with. */
+    model: string;
+    /** Capability bucket — drives badge icon / colour. */
+    capability: SDKCapability;
+    /** ms since epoch when the request left the SDK. */
+    startedAt: number;
+    /** `true` for stream:true requests so the UI can pre-pick the
+     *  pulsing-ring animation instead of swapping mid-call. */
+    streaming: boolean;
+}
+/** Fired on every stream chunk that carried new content tokens. */
+interface RequestStreamDeltaEvent {
+    /** Matches the corresponding RequestStartEvent.id. */
+    id: string;
+    /** Approximate completion tokens in THIS chunk (one delta event
+     *  per visible SSE chunk; usage roll-up arrives in end). */
+    deltaTokens: number;
+    /** Cumulative completion tokens since stream start. */
+    totalTokens: number;
+}
+/** Fired once when the call settles successfully. */
+interface RequestEndEvent {
+    id: string;
+    model: string;
+    capability: SDKCapability;
+    /** Wall-clock from start to settle. */
+    latencyMs: number;
+    /** Final completion tokens (matches the gateway's usage.completion_tokens
+     *  when the response carries it; 0 otherwise). */
+    totalTokens: number;
+    /** USD cost as reported by the gateway's `usage.total_cost`. May be
+     *  undefined for endpoints that don't return cost (rare). */
+    costUSD?: number;
+    /** OpenAI-style stop / length / tool_calls / content_filter, or
+     *  undefined for non-chat endpoints. */
+    finishReason?: string;
+}
+/** Fired once when the call fails — at start, mid-stream, or anywhere. */
+interface RequestErrorEvent {
+    id: string;
+    model: string;
+    capability: SDKCapability;
+    latencyMs: number;
+    /** The thrown Error (typically `APIError` with statusCode / body). */
+    error: Error;
+    /** HTTP status when known (forwarded from APIError when present). */
+    statusCode?: number;
+}
+/** Compile-time map of event name → payload shape. Drives handler
+ *  inference in `on()` / `emit()` so callers can't subscribe to a
+ *  typo'd name or read a non-existent field. */
+/** Fired whenever Sync's state, pending count or last
+ *  sync time changes. See `client.sync`. */
+interface SyncStateEvent {
+    state: "off" | "idle" | "syncing" | "offline" | "error";
+    pending: number;
+    lastSyncedAt?: number;
+    /** When a sync last pushed or applied data (not set by a quiet pull). */
+    lastChangeAt?: number;
+    error?: string;
+}
+/** Fired after the sync wrote remote changes into a local object store,
+ *  in this tab and (through BroadcastChannel) in the app's other tabs.
+ *  Re-read the store to show the new data. */
+interface DbChangeEvent {
+    db: string;
+    store: string;
+    keys: IDBValidKey[];
+    cleared: boolean;
+    /** "remote": another device's change, just applied locally.
+     *  "tab": another tab of this browser wrote to the shared database. */
+    source: "remote" | "tab";
+}
+/** Fired by each status poll of an async job (`image.getAsyncStatus`,
+ *  `video.getStatus`), whoever drives the loop. Not a call of its own:
+ *  the badge ignores it; `client.keepAwake` reads it as a sign that
+ *  someone is waiting for the job. */
+interface JobPollEvent {
+    /** The job's id. */
+    id: string;
+    capability: SDKCapability;
+}
+interface SDKEventMap {
+    "request:start": RequestStartEvent;
+    "request:streamDelta": RequestStreamDeltaEvent;
+    "request:end": RequestEndEvent;
+    "request:error": RequestErrorEvent;
+    "job:poll": JobPollEvent;
+    "sync:state": SyncStateEvent;
+    "db:change": DbChangeEvent;
+}
+/** Disposer returned by `on()` — call to unsubscribe. */
+type Unsubscribe = () => void;
+/**
+ * Lightweight typed event bus. Backed by `EventTarget` so memory
+ * leaks from un-disposed listeners surface in the standard DevTools
+ * memory profile path. In Node we fall back to a plain Map<string,
+ * Set<handler>> since `EventTarget` was only added in Node 15+ and we
+ * still support 14 in places (the SDK targets 18+ but tests sometimes
+ * stub globals).
+ */
+declare class SDKEvents {
+    private readonly handlers;
+    /**
+     * Subscribe to an event. Returns a disposer; calling the disposer
+     * removes the subscription. Multiple subscriptions to the same
+     * event are supported.
+     */
+    on<K extends keyof SDKEventMap>(name: K, handler: (event: SDKEventMap[K]) => void): Unsubscribe;
+    /**
+     * Fire an event. Handlers run synchronously in subscription order.
+     * Throws inside one handler don't prevent the others from running —
+     * the bus catches and logs (console.error) so a buggy listener can't
+     * take down the rest of the UI.
+     */
+    emit<K extends keyof SDKEventMap>(name: K, payload: SDKEventMap[K]): void;
+    /** Drop all subscriptions. Tests call this between cases. */
+    clear(): void;
+}
+/** Generate a short opaque ID for correlating start/end events.
+ *  Not a UUID — sub-microsecond uniqueness within a session is
+ *  enough, and we want to keep the wire log compact. */
+declare function newRequestId(): string;
+
+/**
+ * In-memory session-scoped activity index — turns the raw event
+ * stream from `SDKEvents` into the snapshot the badge UI reads each
+ * frame: which calls are in flight, what just finished, what the
+ * running session cost is.
+ *
+ * Memory bounded:
+ *   - `active` map shrinks on every end/error (calls don't accumulate
+ *     past their settle event).
+ *   - `recent` is a bounded ring of the last RECENT_MAX completions.
+ *   - tokens/sec windows hold only `RATE_WINDOW_MS` worth of deltas;
+ *     stale samples get dropped on every push.
+ *
+ * Snapshot pattern (vs. emitting another event per change): the
+ * badge re-renders on `requestAnimationFrame` while it's open, so
+ * a pull-snapshot API matches that cadence — pushing on every
+ * delta would over-paint and cost battery on token-heavy streams.
+ */
+
+/** One LLM call currently in flight. */
+interface ActiveCall {
+    id: string;
+    model: string;
+    capability: SDKCapability;
+    startedAt: number;
+    /** True for stream:true. Drives the pulsing-ring animation. */
+    streaming: boolean;
+    /** Cumulative completion tokens (0 until first delta). */
+    tokensSoFar: number;
+    /** Tokens per second over the last RATE_WINDOW_MS. 0 until the
+     *  window has 2+ samples. */
+    tokensPerSec: number;
+    /** Internal sample buffer — exposed for tests; UI ignores. */
+    rateSamples: Array<{
+        t: number;
+        tokens: number;
+    }>;
+}
+/** One LLM call that already finished (success OR failure). */
+interface CompletedCall {
+    id: string;
+    model: string;
+    capability: SDKCapability;
+    latencyMs: number;
+    totalTokens: number;
+    costUSD?: number;
+    finishReason?: string;
+    /** false for RequestErrorEvent settles. */
+    ok: boolean;
+    /** Error message when ok=false. */
+    errorMessage?: string;
+    /** Wall clock at settle — drives the "30s ago" relative display. */
+    endedAt: number;
+}
+/** Running session totals — shown in the popover's footer. */
+interface SessionStats {
+    totalCalls: number;
+    totalCostUSD: number;
+    errorCount: number;
+    /** Wall clock when the tracker first saw an event. Drives the
+     *  "session lasted N minutes" string. */
+    startedAt: number;
+}
+/** Pull-snapshot of the tracker — taken once per badge re-render. */
+interface ActivitySnapshot {
+    active: ActiveCall[];
+    recent: CompletedCall[];
+    session: SessionStats;
+    /** Sync state, when RunApps Sync is on (see `client.sync`). */
+    sync?: {
+        state: "off" | "idle" | "syncing" | "offline" | "error";
+        pending: number;
+        lastSyncedAt?: number;
+        lastChangeAt?: number;
+        error?: string;
+    };
+    /** Highest-priority status colour for the LED dot:
+     *    "error"   → recent failure within ERROR_HIGHLIGHT_MS
+     *    "active"  → at least one in-flight call
+     *    "idle"    → nothing happening
+     *  The badge's CSS uses this as a class. */
+    status: "idle" | "active" | "error";
+}
+declare class ActivityTracker {
+    private active;
+    private recent;
+    private session;
+    /** Track most recent error wall-clock so the LED stays red for
+     *  ERROR_HIGHLIGHT_MS even after the error scrolls out of recent. */
+    private lastErrorAt;
+    /** "Snapshot changed" listeners. Fired AFTER every event handler
+     *  runs (start / delta / end / error), letting UIs re-render in
+     *  push-mode instead of polling. Without this hook, the badge's
+     *  ring/LED stayed idle until the user opened the popover —
+     *  events landed in the tracker but nobody told the DOM. */
+    private changeListeners;
+    private sync;
+    /**
+     * Subscribe the tracker to a bus. Returns a single disposer that
+     * unsubscribes all four handlers — callers (BrowserAuth in our
+     * case) attach this on construction and dispose on teardown.
+     */
+    attach(events: SDKEvents): () => void;
+    /**
+     * Subscribe to "snapshot may have changed" notifications. Fires
+     * synchronously after each event handler runs — typical consumer
+     * is the badge's `requestRedraw()` which coalesces multiple
+     * notifications into one rAF paint.
+     *
+     * Returns a disposer; call to unsubscribe.
+     */
+    onChange(handler: () => void): () => void;
+    private notify;
+    /** O(active+recent) — small in practice, fine on every frame. */
+    snapshot(): ActivitySnapshot;
+    private onStart;
+    private onDelta;
+    private onEnd;
+    private onError;
+    private pushRecent;
+}
+
+/**
  * APIError represents an error returned by the RunApps gateway.
  *
  * Use `instanceof APIError` (or check `name === "APIError"`) to distinguish
@@ -213,6 +499,204 @@ declare class Transport {
 }
 
 /**
+ * "Report a problem": what a user of an app sends to the app's creator
+ * from the badge (`client.report.open()`), or the app sends for them
+ * (`client.report.send()`).
+ *
+ * Nothing leaves the page by itself. The SDK only REMEMBERS, in memory,
+ * the last few uncaught errors of the page and the last few platform
+ * calls (`ProblemRecorder`), so that a report the user decides to send
+ * can say what had just happened. A report is the user's words, an
+ * optional screenshot they attach and look at first, the app's version,
+ * the page's path, and that record. `POST /v1/reports`, multipart.
+ */
+
+/** An uncaught error or unhandled rejection of the page. */
+interface RecordedError {
+    /** ISO time it was last seen. */
+    at: string;
+    kind: "error" | "rejection";
+    message: string;
+    stack?: string;
+    /** file:line:column, when the browser said. */
+    source?: string;
+    /** How many times in a row (absent: once). */
+    count?: number;
+}
+/** A platform call that ended. */
+interface RecordedCall {
+    at: string;
+    capability: string;
+    model: string;
+    ok: boolean;
+    status?: number;
+    ms: number;
+    error?: string;
+}
+/** What rides along with a report. */
+interface ReportContext {
+    sdk: string;
+    lang?: string;
+    viewport?: [number, number];
+    dpr?: number;
+    online?: boolean;
+    /** Seconds the page had been open. */
+    open_s: number;
+    errors: RecordedError[];
+    calls: RecordedCall[];
+}
+/**
+ * URLs without their query and fragment. A stack names the page's own
+ * address in every frame, an error message often names the one that
+ * failed, and what follows "?" or "#" can be what the user typed, or a
+ * token. The line:column a stack puts after the address stays.
+ */
+declare function withoutQueries(text: string): string;
+/**
+ * The page's recent trouble, kept in memory: the last uncaught errors
+ * and unhandled rejections, and the last platform calls with how they
+ * ended. Sent only inside a report the user chose to send.
+ */
+declare class ProblemRecorder {
+    private errors;
+    private calls;
+    private lastErrorAt;
+    private handledAt;
+    private readonly startedAt;
+    private listeners;
+    /** Listen to the page's uncaught errors. Returns the way to stop. */
+    watch(target: Pick<Window, "addEventListener" | "removeEventListener">): () => void;
+    /** Listen to the SDK's own calls. Returns the way to stop. */
+    attach(events: SDKEvents): () => void;
+    /** Record an error (also what `watch` calls). */
+    addError(e: {
+        kind: "error" | "rejection";
+        name?: string;
+        message: string;
+        stack?: string;
+        source?: string;
+    }): void;
+    private addCall;
+    /** An uncaught error happened in the last few minutes and no report
+     *  was opened since: the badge offers to report it. */
+    hasFreshError(now?: number): boolean;
+    /** The user opened the report window (or sent one): stop offering. */
+    markHandled(): void;
+    /** Oldest first. */
+    snapshot(): {
+        errors: RecordedError[];
+        calls: RecordedCall[];
+    };
+    /** What a report carries, small enough for the server to take. */
+    context(): ReportContext;
+    onChange(cb: () => void): () => void;
+    private notify;
+}
+/** Drop the oldest errors, then their stacks, then the oldest calls,
+ *  until the context fits what the server takes. */
+declare function fitContext(ctx: ReportContext, max?: number): ReportContext;
+/** A report as `client.report.send` takes it. */
+interface ReportInput {
+    /** The user's words: what went wrong. */
+    message: string;
+    /** A picture of the screen (JPEG, PNG or WebP), when the user attached one. */
+    screenshot?: Blob;
+    /** The page it is about; `location.pathname` when unsaid. */
+    page?: string;
+}
+interface ReportOptions {
+    /** What the app calls its build ("1.4.2", a git describe…). */
+    appVersion?: string;
+    /** Opens the report window (the browser build wires its own). */
+    openDialog?: (service: ReportService, prefill?: {
+        message?: string;
+    }) => void;
+}
+/**
+ * `client.report`: let the user tell the app's creator what went wrong.
+ *
+ * ```ts
+ * client.report.open();                       // the SDK's own window
+ * await client.report.send({ message: "…" }); // or the app's own form
+ * ```
+ */
+declare class ReportService {
+    private readonly transport;
+    private readonly opts;
+    /** What the page remembers for a report. */
+    readonly recorder: ProblemRecorder;
+    constructor(transport: Transport, recorder: ProblemRecorder, opts?: ReportOptions);
+    /** The app's build, as the client was told. */
+    get appVersion(): string;
+    /** The path a report says it came from. Never the query or the hash:
+     *  they can hold what the user typed. */
+    page(): string;
+    /** Open the SDK's report window. Does nothing outside a browser. */
+    open(prefill?: {
+        message?: string;
+    }): void;
+    /** Send a report to the app's creator. Needs the app's own sign-in. */
+    send(input: ReportInput, init?: {
+        signal?: AbortSignal;
+    }): Promise<{
+        id: string;
+    }>;
+}
+
+/**
+ * The app bar (Dock): what the platform shows inside every app. At rest it
+ * is a slim bar with three dots at one edge of the window, as at the top of
+ * an iPad's apps. Resting on it (or a tap, or the keyboard) makes it a tab
+ * with the nine dots of an app launcher and opens a small window there: the user's
+ * favourite apps, the apps that go with this one, and at its foot the user,
+ * behind whose name are reporting a problem, the calls this page has made,
+ * the side the bar sits on and signing out.
+ *
+ * While the user types, draws or has the page full screen it is only a
+ * thin line, without the dots; it is back when the pointer comes near. Until a user has
+ * opened it once, in any app, a note beside it says what it is.
+ *
+ * It took the place of the corner badge. The state the badge showed all
+ * the time is now the colour of the dots, and its figures are behind the
+ * user's button, folded.
+ *
+ * It lives in a shadow root, so neither the app's styles nor the bar's
+ * reach the other.
+ */
+
+type DockPosition = "top" | "bottom" | "left" | "right";
+interface DockApp {
+    id: string;
+    name: string;
+    slug: string;
+    icon?: string;
+}
+/** GET /v1/dock. */
+interface DockData {
+    position: DockPosition | "";
+    /** The user has opened the bar once, or closed the note about it. */
+    seen?: boolean;
+    favorites: DockApp[];
+    recent: DockApp[];
+    current?: DockApp;
+    recommended: DockApp[];
+}
+interface DockChange {
+    star?: string;
+    unstar?: string;
+    order?: string[];
+    position?: DockPosition;
+    seen?: true;
+}
+/** What the bar needs of the client. */
+interface DockSource {
+    /** Where it sits until the user chooses. */
+    position?: DockPosition | undefined;
+    load(): Promise<DockData>;
+    change(ch: DockChange): Promise<DockData>;
+}
+
+/**
  * Usage carries token consumption and cost information returned with every
  * gateway response. `total_cost` is the gateway's billing total in USD —
  * always present, while token counts are only populated when the upstream
@@ -242,170 +726,6 @@ interface ToolCost {
     count: number;
     cost: number;
 }
-
-/**
- * Typed runtime event bus for SDK call telemetry.
- *
- * Every LLM-ish service method (chat, embeddings, image, audio, video)
- * emits start / streamDelta / end / error events on the
- * shared `client.events` bus so UI overlays (e.g. the bottom-right
- * identity badge with its activity ring) can render real-time state
- * without business code having to thread anything through.
- *
- * Goals:
- *   - **Typed**: handler signatures are inferred from the event name.
- *   - **Zero-cost when nobody listens**: no listeners → emit is a few
- *     property reads. The browser `EventTarget` does the heavy lifting.
- *   - **Service-agnostic**: events carry just enough context (id /
- *     model / capability / token counts) for a generic UI to render
- *     them without knowing which service fired the call.
- *
- * Why a custom wrapper instead of `EventTarget` directly:
- *   - The native API is untyped (`addEventListener("foo", anyHandler)`).
- *   - Browser CustomEvent's `detail` payload trick is awkward to read.
- *   - Subscribers want an `off()` closure, not a separate
- *     `removeEventListener` call with the same callback reference.
- */
-/** Capability bucket of the calling service, mirroring /v1/models. */
-type SDKCapability = "text" | "vision" | "embedding" | "image_generation" | "image_edit" | "text_to_speech" | "speech_to_text" | "video_generation"
-/** Pictures taken out of a video (`video.frames`). */
- | "video_frames"
-/** A realtime voice session (`client.realtime`). */
- | "realtime"
-/** A platform tool call (`client.tools`, `client.web`); `model` is the tool's name. */
- | "tool"
-/** A file-space call (`client.files`). Shown on the badge while in
- *  flight and on failure, but not listed or charged per call. */
- | "files";
-/** Fired the moment a request hits the wire. */
-interface RequestStartEvent {
-    /** Stable id correlating start → end/error events for one call. */
-    id: string;
-    /** Model name the caller asked for (NOT the upstream id); a call that
-     *  named none says "default model" until its end event, which carries
-     *  the catalogue name the gateway answered with. */
-    model: string;
-    /** Capability bucket — drives badge icon / colour. */
-    capability: SDKCapability;
-    /** ms since epoch when the request left the SDK. */
-    startedAt: number;
-    /** `true` for stream:true requests so the UI can pre-pick the
-     *  pulsing-ring animation instead of swapping mid-call. */
-    streaming: boolean;
-}
-/** Fired on every stream chunk that carried new content tokens. */
-interface RequestStreamDeltaEvent {
-    /** Matches the corresponding RequestStartEvent.id. */
-    id: string;
-    /** Approximate completion tokens in THIS chunk (one delta event
-     *  per visible SSE chunk; usage roll-up arrives in end). */
-    deltaTokens: number;
-    /** Cumulative completion tokens since stream start. */
-    totalTokens: number;
-}
-/** Fired once when the call settles successfully. */
-interface RequestEndEvent {
-    id: string;
-    model: string;
-    capability: SDKCapability;
-    /** Wall-clock from start to settle. */
-    latencyMs: number;
-    /** Final completion tokens (matches the gateway's usage.completion_tokens
-     *  when the response carries it; 0 otherwise). */
-    totalTokens: number;
-    /** USD cost as reported by the gateway's `usage.total_cost`. May be
-     *  undefined for endpoints that don't return cost (rare). */
-    costUSD?: number;
-    /** OpenAI-style stop / length / tool_calls / content_filter, or
-     *  undefined for non-chat endpoints. */
-    finishReason?: string;
-}
-/** Fired once when the call fails — at start, mid-stream, or anywhere. */
-interface RequestErrorEvent {
-    id: string;
-    model: string;
-    capability: SDKCapability;
-    latencyMs: number;
-    /** The thrown Error (typically `APIError` with statusCode / body). */
-    error: Error;
-    /** HTTP status when known (forwarded from APIError when present). */
-    statusCode?: number;
-}
-/** Compile-time map of event name → payload shape. Drives handler
- *  inference in `on()` / `emit()` so callers can't subscribe to a
- *  typo'd name or read a non-existent field. */
-/** Fired whenever Sync's state, pending count or last
- *  sync time changes. See `client.sync`. */
-interface SyncStateEvent {
-    state: "off" | "idle" | "syncing" | "offline" | "error";
-    pending: number;
-    lastSyncedAt?: number;
-    /** When a sync last pushed or applied data (not set by a quiet pull). */
-    lastChangeAt?: number;
-    error?: string;
-}
-/** Fired after the sync wrote remote changes into a local object store,
- *  in this tab and (through BroadcastChannel) in the app's other tabs.
- *  Re-read the store to show the new data. */
-interface DbChangeEvent {
-    db: string;
-    store: string;
-    keys: IDBValidKey[];
-    cleared: boolean;
-    /** "remote": another device's change, just applied locally.
-     *  "tab": another tab of this browser wrote to the shared database. */
-    source: "remote" | "tab";
-}
-/** Fired by each status poll of an async job (`image.getAsyncStatus`,
- *  `video.getStatus`), whoever drives the loop. Not a call of its own:
- *  the badge ignores it; `client.keepAwake` reads it as a sign that
- *  someone is waiting for the job. */
-interface JobPollEvent {
-    /** The job's id. */
-    id: string;
-    capability: SDKCapability;
-}
-interface SDKEventMap {
-    "request:start": RequestStartEvent;
-    "request:streamDelta": RequestStreamDeltaEvent;
-    "request:end": RequestEndEvent;
-    "request:error": RequestErrorEvent;
-    "job:poll": JobPollEvent;
-    "sync:state": SyncStateEvent;
-    "db:change": DbChangeEvent;
-}
-/** Disposer returned by `on()` — call to unsubscribe. */
-type Unsubscribe = () => void;
-/**
- * Lightweight typed event bus. Backed by `EventTarget` so memory
- * leaks from un-disposed listeners surface in the standard DevTools
- * memory profile path. In Node we fall back to a plain Map<string,
- * Set<handler>> since `EventTarget` was only added in Node 15+ and we
- * still support 14 in places (the SDK targets 18+ but tests sometimes
- * stub globals).
- */
-declare class SDKEvents {
-    private readonly handlers;
-    /**
-     * Subscribe to an event. Returns a disposer; calling the disposer
-     * removes the subscription. Multiple subscriptions to the same
-     * event are supported.
-     */
-    on<K extends keyof SDKEventMap>(name: K, handler: (event: SDKEventMap[K]) => void): Unsubscribe;
-    /**
-     * Fire an event. Handlers run synchronously in subscription order.
-     * Throws inside one handler don't prevent the others from running —
-     * the bus catches and logs (console.error) so a buggy listener can't
-     * take down the rest of the UI.
-     */
-    emit<K extends keyof SDKEventMap>(name: K, payload: SDKEventMap[K]): void;
-    /** Drop all subscriptions. Tests call this between cases. */
-    clear(): void;
-}
-/** Generate a short opaque ID for correlating start/end events.
- *  Not a UUID — sub-microsecond uniqueness within a session is
- *  enough, and we want to keep the wire log compact. */
-declare function newRequestId(): string;
 
 /**
  * Platform tools: tools the platform runs and bills — web search, reading
@@ -2825,167 +3145,14 @@ declare class SpacesService {
     manageURL(id?: string): string;
 }
 
-/**
- * "Report a problem": what a user of an app sends to the app's creator
- * from the badge (`client.report.open()`), or the app sends for them
- * (`client.report.send()`).
- *
- * Nothing leaves the page by itself. The SDK only REMEMBERS, in memory,
- * the last few uncaught errors of the page and the last few platform
- * calls (`ProblemRecorder`), so that a report the user decides to send
- * can say what had just happened. A report is the user's words, an
- * optional screenshot they attach and look at first, the app's version,
- * the page's path, and that record. `POST /v1/reports`, multipart.
- */
-
-/** An uncaught error or unhandled rejection of the page. */
-interface RecordedError {
-    /** ISO time it was last seen. */
-    at: string;
-    kind: "error" | "rejection";
-    message: string;
-    stack?: string;
-    /** file:line:column, when the browser said. */
-    source?: string;
-    /** How many times in a row (absent: once). */
-    count?: number;
-}
-/** A platform call that ended. */
-interface RecordedCall {
-    at: string;
-    capability: string;
-    model: string;
-    ok: boolean;
-    status?: number;
-    ms: number;
-    error?: string;
-}
-/** What rides along with a report. */
-interface ReportContext {
-    sdk: string;
-    lang?: string;
-    viewport?: [number, number];
-    dpr?: number;
-    online?: boolean;
-    /** Seconds the page had been open. */
-    open_s: number;
-    errors: RecordedError[];
-    calls: RecordedCall[];
-}
-/**
- * URLs without their query and fragment. A stack names the page's own
- * address in every frame, an error message often names the one that
- * failed, and what follows "?" or "#" can be what the user typed, or a
- * token. The line:column a stack puts after the address stays.
- */
-declare function withoutQueries(text: string): string;
-/**
- * The page's recent trouble, kept in memory: the last uncaught errors
- * and unhandled rejections, and the last platform calls with how they
- * ended. Sent only inside a report the user chose to send.
- */
-declare class ProblemRecorder {
-    private errors;
-    private calls;
-    private lastErrorAt;
-    private handledAt;
-    private readonly startedAt;
-    private listeners;
-    /** Listen to the page's uncaught errors. Returns the way to stop. */
-    watch(target: Pick<Window, "addEventListener" | "removeEventListener">): () => void;
-    /** Listen to the SDK's own calls. Returns the way to stop. */
-    attach(events: SDKEvents): () => void;
-    /** Record an error (also what `watch` calls). */
-    addError(e: {
-        kind: "error" | "rejection";
-        name?: string;
-        message: string;
-        stack?: string;
-        source?: string;
-    }): void;
-    private addCall;
-    /** An uncaught error happened in the last few minutes and no report
-     *  was opened since: the badge offers to report it. */
-    hasFreshError(now?: number): boolean;
-    /** The user opened the report window (or sent one): stop offering. */
-    markHandled(): void;
-    /** Oldest first. */
-    snapshot(): {
-        errors: RecordedError[];
-        calls: RecordedCall[];
-    };
-    /** What a report carries, small enough for the server to take. */
-    context(): ReportContext;
-    onChange(cb: () => void): () => void;
-    private notify;
-}
-/** Drop the oldest errors, then their stacks, then the oldest calls,
- *  until the context fits what the server takes. */
-declare function fitContext(ctx: ReportContext, max?: number): ReportContext;
-/** A report as `client.report.send` takes it. */
-interface ReportInput {
-    /** The user's words: what went wrong. */
-    message: string;
-    /** A picture of the screen (JPEG, PNG or WebP), when the user attached one. */
-    screenshot?: Blob;
-    /** The page it is about; `location.pathname` when unsaid. */
-    page?: string;
-}
-interface ReportOptions {
-    /** What the app calls its build ("1.4.2", a git describe…). */
-    appVersion?: string;
-    /** Opens the report window (the browser build wires its own). */
-    openDialog?: (service: ReportService, prefill?: {
-        message?: string;
-    }) => void;
-}
-/**
- * `client.report`: let the user tell the app's creator what went wrong.
- *
- * ```ts
- * client.report.open();                       // the SDK's own window
- * await client.report.send({ message: "…" }); // or the app's own form
- * ```
- */
-declare class ReportService {
-    private readonly transport;
-    private readonly opts;
-    /** What the page remembers for a report. */
-    readonly recorder: ProblemRecorder;
-    constructor(transport: Transport, recorder: ProblemRecorder, opts?: ReportOptions);
-    /** The app's build, as the client was told. */
-    get appVersion(): string;
-    /** The path a report says it came from. Never the query or the hash:
-     *  they can hold what the user typed. */
-    page(): string;
-    /** Open the SDK's report window. Does nothing outside a browser. */
-    open(prefill?: {
-        message?: string;
-    }): void;
-    /** Send a report to the app's creator. Needs the app's own sign-in. */
-    send(input: ReportInput, init?: {
-        signal?: AbortSignal;
-    }): Promise<{
-        id: string;
-    }>;
-}
-
 interface BrowserAuthOptions {
     /**
      * Origin where the RunApps gateway lives — also the page that issues
      * tokens at /api/sdk/grant.  Default `https://www.runapps.ai`.
      */
     origin?: string;
-    /**
-     * Suppress the floating identity badge.  Default `false` at this
-     * layer.  The wrapping `RunApps` client passes `hideBadge: false`
-     * by default (badge SHOWN — it's now a live activity indicator,
-     * see `activity-tracker.ts`); callers wanting their own status UI
-     * opt out via `RunApps({ showIdentityBadge: false })`. Set this
-     * directly only when constructing BrowserAuth without going
-     * through `RunApps`.
-     */
-    hideBadge?: boolean;
+    /** The app bar's data (dock.ts); without it no bar is shown. */
+    dock?: DockSource;
     /**
      * How a missing token is obtained. `"redirect"` (default) navigates
      * the page to the grant flow and back, which discards unsaved work in
@@ -3017,37 +3184,15 @@ interface BrowserAuthOptions {
      * project from the registered (origin, app) pair.
      */
     project?: string;
-    /**
-     * Optional event bus from the parent RunApps client.  When wired,
-     * the identity badge subscribes to call telemetry events and
-     * renders a real-time activity ring + LED dot + click-through
-     * popover with active / recent / session stats — turning the
-     * static "signed in" badge into a desktop-ball-style live
-     * indicator (similar to a tray-app gauge).
-     *
-     * Optional and back-compat: when omitted (or when `hideBadge` is
-     * true), the badge falls back to its original static behaviour.
-     */
+    /** The client's event bus: the bar shows the calls going on. */
     events?: SDKEvents;
-    /**
-     * Which corner the badge floats in. See `RunApps.badgePosition`
-     * for the user-facing flavour. Defaults to `"bottom-right"`.
-     */
-    badgePosition?: BadgePosition;
-    /**
-     * "Report a problem" (`client.report`): the badge's popover offers it,
-     * and its dot turns red for a while after an uncaught error of the
-     * page. `open` shows the report window.
-     */
-    report?: BadgeReport;
+    /** "Report a problem" (`client.report`), offered in the bar; its line
+     *  turns red for a while after an uncaught error of the page. */
+    report?: {
+        recorder: ProblemRecorder;
+        open: () => void;
+    };
 }
-/** What the badge needs of `client.report`. */
-interface BadgeReport {
-    recorder: ProblemRecorder;
-    open: () => void;
-}
-/** Four-corner anchor for the floating activity badge. */
-type BadgePosition = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 interface BrowserUser {
     id?: string;
     name?: string;
@@ -3066,13 +3211,10 @@ interface BrowserUser {
  */
 declare class BrowserAuth {
     private readonly origin;
-    private readonly hideBadge;
+    private readonly dock;
     private readonly project;
     private readonly events;
-    /** Lazily-constructed when events are present — drives the badge's
-     *  activity ring / LED / popover. nullable for tests / non-browser. */
     private readonly tracker;
-    private readonly badgePosition;
     private readonly report;
     private token;
     private expiresAt;
@@ -3122,7 +3264,7 @@ declare class BrowserAuth {
      */
     ownerId(): string | null;
     /**
-     * Clear the cached token / user / badge and the persisted copy in
+     * Clear the cached token and user and the persisted copy in
      * localStorage.  Next gateway call will trigger a redirect to the
      * grant page — i.e. the standard sign-in flow.  Wire this to a
      * "Sign out" button in the bundle's settings UI.
@@ -3189,18 +3331,14 @@ declare class BrowserAuth {
     private isSignedOut;
     private markSignedOut;
     private clearSignedOut;
-    private removeBadge;
     /** Parse the #runapps_token=… fragment (or the older #runjobs_token=…),
      *  install, then strip it. */
     private consumeFragment;
     /** postMessage handshake with the dashboard parent (iframe path). */
     private requestTokenFromParent;
-    /** Floating identity badge — bottom-right pill showing the user.
-     *  Click opens the runapps.ai dashboard in a new tab so the user
-     *  can manage their account / billing without losing the bundle's
-     *  in-flight state.  Uses `noopener,noreferrer` so the new tab
-     *  can't reach back into the bundle window via `window.opener`. */
-    private renderBadge;
+    /** The app bar, for whoever is signed in; not in a frame, whose page
+     *  has one. */
+    private showDock;
 }
 
 /** Where an opened or saved file is: the app's folder in the drive, the
@@ -3213,6 +3351,21 @@ interface DriveFrom {
         id: string;
         name: string;
     };
+    /** The app of the user's that published it (`drive.published()`). */
+    app?: {
+        id: string;
+        name: string;
+        slug: string;
+    };
+}
+/** An app of the user's with files it has published. */
+interface PublishedApp {
+    id: string;
+    name: string;
+    slug: string;
+    icon: string;
+    /** Newest first. */
+    files: DriveFile[];
 }
 interface DriveOptions {
     /** Top folders of `client.files` the file window leaves out: the app's
@@ -3271,7 +3424,7 @@ interface LentFile {
     size: number;
     type: string;
     modified?: string;
-    etag: string;
+    etag?: string;
     url: string;
     grant?: string;
     expires_at: number;
@@ -3292,7 +3445,8 @@ declare class DriveFile {
     readonly path: string | undefined;
     readonly from: DriveFrom | undefined;
     private etag;
-    private url;
+    /** @internal */
+    url: string | undefined;
     private grant;
     private local;
     /** @internal */
@@ -3369,6 +3523,36 @@ declare class DriveService {
      * in a moment.
      */
     saveFromURL(url: string, opts: Omit<DriveSaveOptions, "onProgress">): Promise<DriveFile>;
+    /**
+     * Publishes a file: a copy in the app's `_published` folder in the user's
+     * drive, which every app of theirs can open. The others show it in their
+     * file window under this app's name. Takes what the app made, or a file
+     * of the drive. A name that is taken gets a number.
+     */
+    publish(body: Blob | string | DriveFile, opts?: Partial<DriveSaveOptions>): Promise<DriveFile>;
+    /**
+     * The same with a file the server fetches itself: a model's result, a
+     * file's `url`. Nothing passes through the page.
+     */
+    publishFromURL(url: string, opts: Omit<DriveSaveOptions, "onProgress">): Promise<DriveFile>;
+    /** What a send button holds, published. @internal */
+    publishSource(s: {
+        name?: string;
+        type?: string;
+    } & ({
+        blob: Blob;
+    } | {
+        path: string;
+    } | {
+        url: string;
+    })): Promise<void>;
+    /**
+     * What the user's other apps have published, newest first: the file
+     * window lists it by itself. The files are read as any other
+     * (`file.blob()`) and never written: an app works on a copy.
+     */
+    published(): Promise<PublishedApp[]>;
+    private notePublished;
     /** The corner note of a saved file; with the bytes it can be sent on to another app too. */
     private noteSaved;
     /** Writes a new file, numbering its name when taken. */
@@ -3402,6 +3586,8 @@ declare class DriveService {
      * writes there again), or null when the user closes it. `body` may be a
      * function, called with the name once the user has chosen, for a file
      * that takes work to make. A write that fails is told in the window.
+     * Its "Publish" button puts the file where the user's other apps can open
+     * it, in place of the folder shown.
      */
     saveAs(body: Blob | string | ((name: string) => Blob | Promise<Blob>), opts: DriveSaveAsOptions): Promise<DriveFile | null>;
     private env;
@@ -3622,9 +3808,10 @@ declare class AppsService {
     private handlers;
     private delivering;
     private listening;
-    private watchingDownloads;
     /** Puts a file in the app's drive folder; set by the client. @internal */
     saveToDrive: ((blob: Blob, name: string) => Promise<void>) | null;
+    /** Publishes a file for the user's other apps; set by the client. @internal */
+    publish: ((source: HandoffSource) => Promise<void>) | null;
     constructor(transport: Transport, files: FilesService, project: string | undefined, signedIn: () => boolean);
     /** This app's slug: its host's subdomain, else the `project` option. */
     get self(): string;
@@ -3678,6 +3865,8 @@ declare class AppsService {
         /** A send icon before the label (default true), sized to the text. */
         icon?: boolean;
         onSent?: (app: ReceiverApp) => void;
+        /** Leave "Publish for your other apps" out of the menu. */
+        publish?: boolean;
         onError?: (e: unknown) => void;
     }): HTMLElement;
     /**
@@ -3686,9 +3875,15 @@ declare class AppsService {
      * the same in every app, shown only when some app takes the file's type
      * and not for a file the app already shows a sendButton for. It notices
      * downloads made the usual way (a link with `download` to a blob: or
-     * data: URL, clicked or dispatched), so an app needs only this call.
+     * data: URL, clicked or dispatched).
+     *
+     * On an app's own address it is on by itself, for a user who is signed in
+     * (`downloadCard: false` turns that off); this call is for a dev server,
+     * and offers it to a visitor who is not signed in too.
      */
     watchDownloads(): void;
+    /** @internal */
+    watch(everyone: boolean): void;
     /**
      * Offer to send a file the app just made — saved to the user's storage,
      * say, rather than downloaded: the same corner card watchDownloads shows
@@ -4698,14 +4893,13 @@ interface ClientOptions {
      */
     authProvider?: AuthProvider;
     /**
-     * Show the floating identity badge in `runapps` auth mode.
-     * **Default `true`** — the badge is now a desktop-ball-style
-     * real-time activity indicator (LED dot + progress ring around
-     * the avatar + click-through popover with active calls / recent
-     * completions / session totals). Set `false` only when the
-     * bundle ships its own status UI and you don't want the platform
-     * badge in the corner.
+     * The side of the window the app bar (Dock) sits on until the user
+     * chooses one: "top" unless told. The bar is a thin line that slides out
+     * the user's apps and account; name another side when the app keeps
+     * something at the middle of its top edge.
      */
+    dockPosition?: DockPosition;
+    /** @deprecated The app bar took the badge's place, and is always there. */
     showIdentityBadge?: boolean;
     /**
      * How the browser auth flow obtains a token when there is none:
@@ -4715,23 +4909,14 @@ interface ClientOptions {
      * `BrowserAuthOptions.signInMode`.
      */
     signInMode?: "redirect" | "popup";
-    /**
-     * Which corner the identity badge floats in. Defaults to
-     * `"bottom-right"` — the canonical tray-app position. Switch to
-     * `"bottom-left"` when the bundle's own UI occupies the right
-     * gutter (e.g. a chat dock); the top corners are useful for
-     * fullscreen / portrait kiosk layouts.
-     *
-     * The popover anchors itself to the same corner — bottom-left
-     * badge → popover opens up + right of the badge; top-* badges →
-     * popover opens down. Each corner only nudges the CSS; the badge
-     * + popover content is identical.
-     */
+    /** After the user downloads a file the app made, a card in the corner
+     *  offers to keep it in their drive, publish it for their other apps or
+     *  send it to one (`client.apps.watchDownloads`). On by itself on the
+     *  app's own address; false leaves it out. */
+    downloadCard?: boolean;
+    /** @deprecated See `dockPosition`. */
     badgePosition?: "bottom-right" | "bottom-left" | "top-right" | "top-left";
-    /**
-     * @deprecated Use `showIdentityBadge` instead.  Kept for back-compat;
-     * acts as `showIdentityBadge: !hideIdentityBadge` when set.
-     */
+    /** @deprecated See `showIdentityBadge`. */
     hideIdentityBadge?: boolean;
     /**
      * Pin the runapps.ai grant flow to a specific project (only used
@@ -4943,129 +5128,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.40.1";
-
-/**
- * In-memory session-scoped activity index — turns the raw event
- * stream from `SDKEvents` into the snapshot the badge UI reads each
- * frame: which calls are in flight, what just finished, what the
- * running session cost is.
- *
- * Memory bounded:
- *   - `active` map shrinks on every end/error (calls don't accumulate
- *     past their settle event).
- *   - `recent` is a bounded ring of the last RECENT_MAX completions.
- *   - tokens/sec windows hold only `RATE_WINDOW_MS` worth of deltas;
- *     stale samples get dropped on every push.
- *
- * Snapshot pattern (vs. emitting another event per change): the
- * badge re-renders on `requestAnimationFrame` while it's open, so
- * a pull-snapshot API matches that cadence — pushing on every
- * delta would over-paint and cost battery on token-heavy streams.
- */
-
-/** One LLM call currently in flight. */
-interface ActiveCall {
-    id: string;
-    model: string;
-    capability: SDKCapability;
-    startedAt: number;
-    /** True for stream:true. Drives the pulsing-ring animation. */
-    streaming: boolean;
-    /** Cumulative completion tokens (0 until first delta). */
-    tokensSoFar: number;
-    /** Tokens per second over the last RATE_WINDOW_MS. 0 until the
-     *  window has 2+ samples. */
-    tokensPerSec: number;
-    /** Internal sample buffer — exposed for tests; UI ignores. */
-    rateSamples: Array<{
-        t: number;
-        tokens: number;
-    }>;
-}
-/** One LLM call that already finished (success OR failure). */
-interface CompletedCall {
-    id: string;
-    model: string;
-    capability: SDKCapability;
-    latencyMs: number;
-    totalTokens: number;
-    costUSD?: number;
-    finishReason?: string;
-    /** false for RequestErrorEvent settles. */
-    ok: boolean;
-    /** Error message when ok=false. */
-    errorMessage?: string;
-    /** Wall clock at settle — drives the "30s ago" relative display. */
-    endedAt: number;
-}
-/** Running session totals — shown in the popover's footer. */
-interface SessionStats {
-    totalCalls: number;
-    totalCostUSD: number;
-    errorCount: number;
-    /** Wall clock when the tracker first saw an event. Drives the
-     *  "session lasted N minutes" string. */
-    startedAt: number;
-}
-/** Pull-snapshot of the tracker — taken once per badge re-render. */
-interface ActivitySnapshot {
-    active: ActiveCall[];
-    recent: CompletedCall[];
-    session: SessionStats;
-    /** Sync state, when RunApps Sync is on (see `client.sync`). */
-    sync?: {
-        state: "off" | "idle" | "syncing" | "offline" | "error";
-        pending: number;
-        lastSyncedAt?: number;
-        lastChangeAt?: number;
-        error?: string;
-    };
-    /** Highest-priority status colour for the LED dot:
-     *    "error"   → recent failure within ERROR_HIGHLIGHT_MS
-     *    "active"  → at least one in-flight call
-     *    "idle"    → nothing happening
-     *  The badge's CSS uses this as a class. */
-    status: "idle" | "active" | "error";
-}
-declare class ActivityTracker {
-    private active;
-    private recent;
-    private session;
-    /** Track most recent error wall-clock so the LED stays red for
-     *  ERROR_HIGHLIGHT_MS even after the error scrolls out of recent. */
-    private lastErrorAt;
-    /** "Snapshot changed" listeners. Fired AFTER every event handler
-     *  runs (start / delta / end / error), letting UIs re-render in
-     *  push-mode instead of polling. Without this hook, the badge's
-     *  ring/LED stayed idle until the user opened the popover —
-     *  events landed in the tracker but nobody told the DOM. */
-    private changeListeners;
-    private sync;
-    /**
-     * Subscribe the tracker to a bus. Returns a single disposer that
-     * unsubscribes all four handlers — callers (BrowserAuth in our
-     * case) attach this on construction and dispose on teardown.
-     */
-    attach(events: SDKEvents): () => void;
-    /**
-     * Subscribe to "snapshot may have changed" notifications. Fires
-     * synchronously after each event handler runs — typical consumer
-     * is the badge's `requestRedraw()` which coalesces multiple
-     * notifications into one rAF paint.
-     *
-     * Returns a disposer; call to unsubscribe.
-     */
-    onChange(handler: () => void): () => void;
-    private notify;
-    /** O(active+recent) — small in practice, fine on every frame. */
-    snapshot(): ActivitySnapshot;
-    private onStart;
-    private onDelta;
-    private onEnd;
-    private onError;
-    private pushRecent;
-}
+declare const SDK_VERSION = "0.41.0";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
@@ -5415,4 +5478,4 @@ declare function decodeMediaUrl(url: string): Promise<{
     contentType: string;
 }>;
 
-export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, DriveFile, type DriveFrom, type DriveOpenOptions, type DriveOptions, type DrivePickOptions, type DrivePlace, type DriveSaveAsOptions, type DriveSaveOptions, DriveService, type DriveWhere, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, Space, type SpaceChange, type SpaceChanges, type SpaceInfo, type SpaceMember, type SpaceOp, type SpaceRole, SpacesService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type Vendor, type VideoAttachment, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
+export { APIError, type ActiveCall, type ActivitySnapshot, ActivityTracker, AppsService, type AsyncImageInit, type AsyncImageJob, type AsyncImageProgress, type AudioFileInput, type AudioWaitInit, type AuthProvider, BrowserAuth, type BrowserAuthOptions, type BrowserUser, type Catalog, type ChatChoice, type ChatChoiceMessage, type ChatChunkChoice, type ChatChunkDelta, type ChatCompletion, type ChatCompletionChunk, type ChatCompletionParams, type ChatMessage, type ChatResponseFormat, type ChatTool, type ChatToolCall, RunApps as Client, type ClientOptions, type CompletedCall, type Constraint, type ConstraintKind, type ContentPart, type CostEstimate, type DbChange, type DbChangeEvent, type DeleteManyResult, type DockPosition, DriveFile, type DriveFrom, type DriveOpenOptions, type DriveOptions, type DrivePickOptions, type DrivePlace, type DriveSaveAsOptions, type DriveSaveOptions, DriveService, type DriveWhere, type Embedding, type EmbeddingsParams, type EmbeddingsResponse, type EmbeddingsUsage, type FieldSchema, type BatchOp as FileBatchOp, type BatchResult as FileBatchResult, type FileFacts, type ListOptions as FileListOptions, type FileListResult, type FileObject, type PutFromURLOptions as FilePutFromURLOptions, type PutOptions as FilePutOptions, type SignOptions as FileSignOptions, type FileToken, type FileTokenOptions, type FileTokenRule, type FileTokenStats, FilesRemote, type FrameTime, type HandoffAction, type HandoffFile, type HandoffPayload, type HandoffSource, type ImageEditParams, type ImageFileInput, type ImageGenerateParams, type ImageResponse, type ImageResult, type ImageUsage, type InputMode, type InputModes, type InputRule, type InputSchema, type JSONSchema, type JobPollEvent, KeepAwake, type KeepAwakeEnv, type KeepAwakeHandle, type KeepAwakeHoldOptions, type KeepAwakeOptions, type Me, type MediaCite, type MediaCounts, type MediaKind, type MediaLimits, type MediaPlacement, type MediaRole, type MediaSlot, type Model, type ModelListOptions, type ModelSlot, type ModesSpec, type OnUploadProgress, type PlatformTool, type PlatformToolCallEvent, type PlatformToolName, type PlatformToolResult, type PlatformToolsOption, ProblemRecorder, type PromptInput, type PromptRef, type PropertySchema, type PublishedApp, type Quote, type RealtimeCloseInfo, type RealtimeConnectOptions, type RealtimeEvent, RealtimeSession, type RealtimeSpeech, type RealtimeUsage, type ReasoningEffort, type ReceiveAnswer, type ReceiveOptions, type ReceivedHandoff, type ReceiverApp, type RecordedCall, type RecordedError, type ReportContext, type ReportInput, type ReportOptions, ReportService, type RequestEndEvent, type RequestErrorEvent, type RequestStartEvent, type RequestStreamDeltaEvent, type RuleKind, RunApps, RunApps as RunJobs, type SDKCapability, type SDKEventMap, SDKEvents, SDK_VERSION, type Schema, type SendOptions, type ServerCallOptions, ServerFunctionError, type ServerLogLine, ServerRun, type ServerRunCreateOptions, type ServerRunEvent, type ServerRunState, type ServerRunStatusName, type ServerRunStep, type ServerRunSubscribeOptions, type ServerRunSubscription, type ServerRunningCall, ServerService, type ServerToolName, ServerTools, type SessionStats, type SharedFile, type SharedListOptions, type SharedListResult, SharedService, Space, type SpaceChange, type SpaceChanges, type SpaceInfo, type SpaceMember, type SpaceOp, type SpaceRole, SpacesService, type SpeakChunk, type SpeakSource, type SpeechJob, type SpeechParams, type SpeechResponse, type StreamOptions, type SyncDeps, SyncEngine, type SyncOptions, type SyncRemote, type SyncState, type SyncStateEvent, type Tag, ToolsService, type TranscribeJob, type TranscribeParams, type TranscribeResponse, type Unsubscribe, type UploadProgress, type Usage, type ValidateOptions, type ValidationError, type Vendor, type VideoAttachment, type VideoFrame, type VideoFrames, type VideoFramesJob, type VideoFramesOptions, type VideoGenerateParams, type VideoStatus, type VideoTask, type VideoUsageTokens, type WaitOptions, type WakeLockSentinelLike, type WebPage, type WebSearchData, type WebSearchResult, WebService, type WebSocketConstructor, type WebSocketLike, acceptsField, acceptsModality, allowedValuesFor, appOriginFrom, appSlugOf, assistantMessage, audioPart, base64ToBytes, bytesToBase64, citation, decodeHandoff, decodeMediaUrl, defaultModel, defaultVoice, describeRules, encodeHandoff, encodeImageUrl, estimateCost, fillOrder, fitContext, float32FromPCM16, getOptionsSchema, hasCapabilityTag, imagePart, inputModes, installIndexedDBHook, isAppOrigin, isFilesURL, mediaSlots, newRequestId, parseHandoffPayload, parseJSONLoose, pcm16FromFloat32, pickMode, placeMedia, placedFields, reasoningEffort, requiresField, slotModel, supportsInstructText, supportsVoiceClone, systemMessage, textPart, toolResultMessage, unitCostRange, userMessage, userMessageParts, validateRequest, videoPart, withoutQueries };
