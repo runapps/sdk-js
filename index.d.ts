@@ -3076,6 +3076,11 @@ declare class BrowserAuth {
     private readonly report;
     private token;
     private expiresAt;
+    /** The last user this page acted for, also after a sign-out. */
+    private lastUserId;
+    /** @internal Set by a client that syncs: another tab signed in as
+     *  somebody else, whose the shared local database now becomes. */
+    onUserReplaced: (() => void) | null;
     private signInMode;
     private popupWait;
     private popupOpenedAt;
@@ -4938,7 +4943,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.40.0";
+declare const SDK_VERSION = "0.40.1";
 
 /**
  * In-memory session-scoped activity index — turns the raw event

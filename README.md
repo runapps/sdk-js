@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.40.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.40.1.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -815,7 +815,7 @@ Running a function is free; only what it uses is charged (models, platform tools
 **How it runs, and what that asks of your code.** A call is not a process that sleeps through its waits. Each time something it awaited arrives, the platform runs your handler again from the top and replays the results it already has, in the order they came. So:
 
 - **Take the same path every time.** The clock moves only when a result arrives (`Date.now()` is constant between two `await`s), and `Math.random()` and `crypto.randomUUID()` give the same sequence within a call. Do not branch on anything else.
-- **Keep computing short.** The engine is a small JavaScript interpreter, tens of times slower than a browser: fine for glue, parsing and scoring, not for heavy work. One stretch of computing between two `await`s may take a second, a call 60 seconds in all. Waiting does not count.
+- **Keep computing short.** The engine is a small JavaScript interpreter, tens of times slower than a browser: fine for glue, parsing and scoring, not for heavy work. One stretch of computing between two `await`s may take a second, a call 60 seconds in all; in a [durable run](#durable-runs) five seconds and five minutes. Waiting does not count. The function runs again from the top each time a result arrives, with the results so far, so what it computes at every step adds up as the call goes on: keep a loop of many steps light.
 - **Nothing lives between calls.** No globals carried over, no database. Keep state in files.
 - **ES modules only.** Import other files under `.private/server/` by relative path. There is no `require` and no npm; bundle a dependency into a file if you need it. `setTimeout` exists, `setInterval` does not. All server code together is at most 256 KB.
 
