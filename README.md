@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.42.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.42.1.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 

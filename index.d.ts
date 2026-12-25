@@ -677,6 +677,7 @@ interface DockData {
     /** The user has opened the bar once, or closed the note about it. */
     seen?: boolean;
     favorites: DockApp[];
+    /** The last used of the others. */
     recent: DockApp[];
     current?: DockApp;
     recommended: DockApp[];
@@ -5128,7 +5129,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.42.0";
+declare const SDK_VERSION = "0.42.1";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
