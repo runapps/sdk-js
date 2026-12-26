@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.43.1.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.43.2.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -104,7 +104,7 @@ key press, and one blocked on a real gesture falls back to the redirect.
 
 The SDK holds one token per user per app. While someone is signed in, the page has the **app bar**: a slim bar with three dots at one edge that opens a small window with their favourite apps, apps that go with yours, and their account (who is signed in, *Report a problem*, sign out). It is the same in every app and cannot be turned off.
 
-The three dots are lights, and an app does nothing for them: the first is for calls to models, the second for files read and saved through `client.files`, `client.drive` and `client.spaces`, the third for the sync and the network. Dark is nothing going on, blue blinking is work in hand, green for a moment is done, amber is waiting (offline), red is failed. The bar's edge turns amber when something waits for the user: a call refused for want of balance, a background run of this app that waits for them, files another app sent that were not taken. The window names each light with what it says now, and a click on one shows the calls and their cost, the last files, or the sync.
+The three dots are lights, and an app does nothing for them: one for calls to models, one for files read and saved, one for the sync and the network; the bar's edge turns amber when something waits for the user. [The app bar and its lights](docs/app-bar.md) says what each colour means.
 
 **Typing with an input method.** While someone writes Chinese, Japanese or Korean, the Enter that picks the words and the Escape that drops them never reach your page from an `<input>` or `<textarea>`: a field that sends on Enter needs no check. In a `contenteditable` of your own, skip a key whose `isComposing` is true or whose `keyCode` is 229.
 
