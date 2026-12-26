@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.43.0.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.43.1.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -108,7 +108,7 @@ The three dots are lights, and an app does nothing for them: the first is for ca
 
 **Typing with an input method.** While someone writes Chinese, Japanese or Korean, the Enter that picks the words and the Escape that drops them never reach your page from an `<input>` or `<textarea>`: a field that sends on Enter needs no check. In a `contenteditable` of your own, skip a key whose `isComposing` is true or whose `keyCode` is 229.
 
-The bar sits at the middle of the top edge until the user moves it to another side, which then holds in all their apps. If your app keeps something at that spot, start it elsewhere: `new RunApps({ project, dockPosition: "bottom" })` (`"top"`, `"bottom"`, `"left"` or `"right"`). It is 46 px long and 9 px deep, takes the pointer on a strip of 58 by 13 px, and is only a thin line while the user types, draws or has the page full screen. Someone who has never opened it, in any app, sees a one-line note beside it. `showIdentityBadge`, `hideIdentityBadge` and `badgePosition`, from the corner badge it replaced, no longer do anything.
+The bar sits at the middle of the top edge until the user moves it to another side, which then holds in all their apps. If your app keeps something at that spot, start it elsewhere: `new RunApps({ project, dockPosition: "bottom" })` (`"top"`, `"bottom"`, `"left"` or `"right"`). It is 46 px long and 9 px deep, takes the pointer on a strip of 58 by 13 px, and is only a thin line while the user types or draws, until 2.5 s after they stop, and while the page is full screen. Someone who has never opened it, in any app, sees a one-line note beside it. `showIdentityBadge`, `hideIdentityBadge` and `badgePosition`, from the corner badge it replaced, no longer do anything.
 
 `project` is optional on `*.runapps.dev`, where the address already says which app it is. It is required on localhost and when the client runs on a personal key. Sign-in only works on the app's own `*.runapps.dev` address and on `http://localhost`. With no key, a browser client signs the user in on its own; outside a browser there is no one to sign in, so pass `apiKey`.
 
