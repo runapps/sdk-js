@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.42.3.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.42.4.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -500,6 +500,7 @@ To open a file again later, keep its `ref` (a string; null for a file that canno
 ```ts
 await client.drive.publish(video, { name: "Shot 1.mp4" });   // or a DriveFile: publish(file)
 await client.drive.publishFromURL(video_url, { name: "Shot 1.mp4" });   // the server fetches it
+client.drive.publishTip(button);   // a publish button of your own says what publishing does, on hover
 ```
 
 What the other apps published comes back from `drive.open` as a `DriveFile` with `where: "picked"` and `from.app`. Your app works on a copy: `canSave` is false. A file of a kind your `accept` leaves out is shown greyed. `client.drive.published()` gives the same list for a picker of your own.

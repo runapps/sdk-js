@@ -3536,6 +3536,12 @@ declare class DriveService {
      * file's `url`. Nothing passes through the page.
      */
     publishFromURL(url: string, opts: Omit<DriveSaveOptions, "onProgress">): Promise<DriveFile>;
+    /**
+     * For a publish button of the app's own: what publishing does, in one
+     * line and the page's language, shown while the pointer rests on the
+     * button or the keyboard is on it. The SDK's own buttons have it.
+     */
+    publishTip(button: HTMLElement): void;
     /** What a send button holds, published. @internal */
     publishSource(s: {
         name?: string;
@@ -5129,7 +5135,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.42.3";
+declare const SDK_VERSION = "0.42.4";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
