@@ -54,6 +54,7 @@ Someone whose system asks for reduced motion sees steady colours, nothing breath
 
 ## What your app should know
 
+- **The bar never signs anybody in.** It is only there while someone is signed in, and what it asks the platform (the user's favourites, the side it sits on) goes with the token the page already holds. If that sign-in has ended, the bar's request simply fails; the user is sent to sign in only by a call your app makes.
 - **Nothing to call.** The lights read the SDK's own event bus. Work done through the SDK shows; a `fetch` of your own does not.
 - **A long job lights the bar only while it is being asked for.** A video or another async job turns the AI light blue while it is submitted and at each status request, not for the minutes it runs on the server. Show that progress in your own page.
 - **Sync traffic is the third light's**, never the second: the files the sync engine reads and writes are not counted as file work.

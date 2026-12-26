@@ -467,6 +467,18 @@ declare class Transport {
         body?: BodyInit | null;
         signal?: AbortSignal;
     }): Promise<Response>;
+    /**
+     * A request with the token the client already holds, and nothing more:
+     * no token is fetched, and a 401 is an error like any other, where every
+     * other authorised request then starts a sign-in. For what the platform
+     * does in a page by itself (the app bar): whether and when the user is
+     * sent to sign in is the app's to decide, by the calls it makes.
+     */
+    heldJSON<T>(path: string, init?: {
+        method?: string;
+        body?: unknown;
+        signal?: AbortSignal;
+    }): Promise<T>;
     /** The token the client already holds, or null: never starts a sign-in. */
     heldToken(): string | null;
     /** The API error a failed response describes. */
@@ -5193,7 +5205,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.43.5";
+declare const SDK_VERSION = "0.43.6";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
