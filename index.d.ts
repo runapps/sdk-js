@@ -5193,7 +5193,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.43.2";
+declare const SDK_VERSION = "0.43.3";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */

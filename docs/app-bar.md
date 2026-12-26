@@ -44,9 +44,9 @@ Above its foot the window names the three lights with what each says now, for ex
 
 That is where a user learns the lights; there is no separate help.
 
-## When it is a thin line
+## In a full screen
 
-While the user types or draws, the bar is only a line of 3 px, so that it never covers their work. It is the bar again 2.5 seconds after the last key or drag, or at once when the pointer comes near. In a full screen it stays a line until the pointer comes near.
+The bar stays as it is while the user types or draws: it is small, and that is when the lights have something to show. Only in a full screen (a video, a slide show) is it a line of 3 px, until the pointer comes near or a finger taps it.
 
 The line has no room for three lights: it takes the colour of the most pressing one (red, then amber, then blue, then green).
 
