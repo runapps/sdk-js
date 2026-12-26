@@ -40,7 +40,7 @@ import { RunApps, APIError, type FileObject } from "@runappsai/sdk";
 
 - The script tag is still needed. Without it the first use throws an error that says so.
 - Run the same install command again for the newest types.
-- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.42.4.tgz` is the same package.
+- No access to GitHub? `npm i -D https://www.runapps.ai/sdk/types-0.43.0.tgz` is the same package.
 - Not importing anything? `/// <reference types="@runappsai/sdk/global" />` types the global `RunApps`.
 - In Next.js, load the script with `<Script src="…/sdk/latest.js" strategy="beforeInteractive" />`. Importing the package on the server is fine; use it in the browser.
 
@@ -102,11 +102,13 @@ throwing. Call it from a click handler so the browser allows the popup; a
 popup blocked for lack of a user gesture opens on the user's next click or
 key press, and one blocked on a real gesture falls back to the redirect.
 
-The SDK holds one token per user per app. While someone is signed in, the page has the **app bar**: a slim bar with three dots at one edge that opens a small window with their favourite apps, apps that go with yours, and their account (who is signed in, *Report a problem*, the calls this page has made, sign out). It is the same in every app and cannot be turned off.
+The SDK holds one token per user per app. While someone is signed in, the page has the **app bar**: a slim bar with three dots at one edge that opens a small window with their favourite apps, apps that go with yours, and their account (who is signed in, *Report a problem*, sign out). It is the same in every app and cannot be turned off.
+
+The three dots are lights, and an app does nothing for them: the first is for calls to models, the second for files read and saved through `client.files`, `client.drive` and `client.spaces`, the third for the sync and the network. Dark is nothing going on, blue blinking is work in hand, green for a moment is done, amber is waiting (offline), red is failed. The bar's edge turns amber when something waits for the user: a call refused for want of balance, a background run of this app that waits for them, files another app sent that were not taken. The window names each light with what it says now, and a click on one shows the calls and their cost, the last files, or the sync.
 
 **Typing with an input method.** While someone writes Chinese, Japanese or Korean, the Enter that picks the words and the Escape that drops them never reach your page from an `<input>` or `<textarea>`: a field that sends on Enter needs no check. In a `contenteditable` of your own, skip a key whose `isComposing` is true or whose `keyCode` is 229.
 
-The bar sits at the middle of the top edge until the user moves it to another side, which then holds in all their apps. If your app keeps something at that spot, start it elsewhere: `new RunApps({ project, dockPosition: "bottom" })` (`"top"`, `"bottom"`, `"left"` or `"right"`). It is 44 px long and 7 px deep, takes the pointer on a strip of 56 by 11 px, and is only a thin line while the user types, draws or has the page full screen. Someone who has never opened it, in any app, sees a one-line note beside it. `showIdentityBadge`, `hideIdentityBadge` and `badgePosition`, from the corner badge it replaced, no longer do anything.
+The bar sits at the middle of the top edge until the user moves it to another side, which then holds in all their apps. If your app keeps something at that spot, start it elsewhere: `new RunApps({ project, dockPosition: "bottom" })` (`"top"`, `"bottom"`, `"left"` or `"right"`). It is 46 px long and 9 px deep, takes the pointer on a strip of 58 by 13 px, and is only a thin line while the user types, draws or has the page full screen. Someone who has never opened it, in any app, sees a one-line note beside it. `showIdentityBadge`, `hideIdentityBadge` and `badgePosition`, from the corner badge it replaced, no longer do anything.
 
 `project` is optional on `*.runapps.dev`, where the address already says which app it is. It is required on localhost and when the client runs on a personal key. Sign-in only works on the app's own `*.runapps.dev` address and on `http://localhost`. With no key, a browser client signs the user in on its own; outside a browser there is no one to sign in, so pass `apiKey`.
 
@@ -990,7 +992,7 @@ Keep in mind:
 - **Another user signing in** on the same browser starts from their own data; the previous user's synced stores are cleared locally before the app's first read, and their unsent changes wait for them to sign in again.
 - **An edit wins over an older deletion.** A device that edits a record offline after another deleted it brings the record back. Field merges can combine fields from two writes into a record neither wrote; keep fields that must change together in one field (a nested object).
 - Writes made inside a Web Worker are not observed.
-- The app bar shows the state: it is amber when offline or retrying and turns green for a moment when a sync has moved something; *Activity*, in the account panel, has the pending changes and the last sync time.
+- The app bar's third light shows the state: amber when offline or retrying, blue while changes are sent, green for a moment when a sync has moved something; its row in the account panel has the pending changes and the last sync time.
 
 ## Keeping the screen on
 

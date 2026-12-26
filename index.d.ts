@@ -47,6 +47,8 @@ interface RequestStartEvent {
     /** `true` for stream:true requests so the UI can pre-pick the
      *  pulsing-ring animation instead of swapping mid-call. */
     streaming: boolean;
+    /** For a file call: the file's name (the last part of its path). */
+    target?: string;
 }
 /** Fired on every stream chunk that carried new content tokens. */
 interface RequestStreamDeltaEvent {
@@ -189,6 +191,8 @@ interface ActiveCall {
     startedAt: number;
     /** True for stream:true. Drives the pulsing-ring animation. */
     streaming: boolean;
+    /** For a file call: the file's name. */
+    target?: string;
     /** Cumulative completion tokens (0 until first delta). */
     tokensSoFar: number;
     /** Tokens per second over the last RATE_WINDOW_MS. 0 until the
@@ -216,6 +220,15 @@ interface CompletedCall {
     /** Wall clock at settle — drives the "30s ago" relative display. */
     endedAt: number;
 }
+/** One such file call that has finished. */
+interface FileCall {
+    /** "files.put", "files.read", … */
+    op: string;
+    /** The file's name, when the call was about one file. */
+    name?: string;
+    ok: boolean;
+    endedAt: number;
+}
 /** Running session totals — shown in the popover's footer. */
 interface SessionStats {
     totalCalls: number;
@@ -238,6 +251,22 @@ interface ActivitySnapshot {
         lastChangeAt?: number;
         error?: string;
     };
+    /** The page's file work: reading and writing files' content. */
+    files: {
+        /** In flight now. */
+        active: number;
+        /** The last few, newest first. */
+        recent: FileCall[];
+        /** When a file was last written; 0 for never. */
+        lastWriteAt: number;
+        /** When a file call last failed (a missing file is no failure). */
+        lastErrorAt: number;
+    };
+    /** When a model call last failed; 0 for never. */
+    lastCallErrorAt: number;
+    /** A call was refused for want of balance (402) and none of its kind
+     *  has gone through since. */
+    needsFunds: boolean;
     /** Highest-priority status colour for the LED dot:
      *    "error"   → recent failure within ERROR_HIGHLIGHT_MS
      *    "active"  → at least one in-flight call
@@ -252,6 +281,11 @@ declare class ActivityTracker {
     /** Track most recent error wall-clock so the LED stays red for
      *  ERROR_HIGHLIGHT_MS even after the error scrolls out of recent. */
     private lastErrorAt;
+    private lastCallErrorAt;
+    private fileRecent;
+    private lastFileWriteAt;
+    private lastFileErrorAt;
+    private needsFunds;
     /** "Snapshot changed" listeners. Fired AFTER every event handler
      *  runs (start / delta / end / error), letting UIs re-render in
      *  push-mode instead of polling. Without this hook, the badge's
@@ -281,6 +315,9 @@ declare class ActivityTracker {
     private onDelta;
     private onEnd;
     private onError;
+    private fileDone;
+    /** The user went to top up: say no more until a call is refused again. */
+    fundsSeen(): void;
     private pushRecent;
 }
 
@@ -656,9 +693,14 @@ declare class ReportService {
  * thin line, without the dots; it is back when the pointer comes near. Until a user has
  * opened it once, in any app, a note beside it says what it is.
  *
- * It took the place of the corner badge. The state the badge showed all
- * the time is now the colour of the dots, and its figures are behind the
- * user's button, folded.
+ * The three dots are lights, one for each kind of work the page does by
+ * itself: calls to models, reading and writing files, and the sync with
+ * the network under it. Dark is nothing going on, blue blinking is work
+ * in hand, green for a moment is done, amber is waiting (offline), red
+ * is failed. The bar's edge is for what waits for the user (no balance,
+ * a background run, files another app sent): amber, breathing. The
+ * window names each light beside what it says now, and that is where a
+ * user learns them.
  *
  * It lives in a shadow root, so neither the app's styles nor the bar's
  * reach the other.
@@ -673,6 +715,8 @@ interface DockApp {
 }
 /** GET /v1/dock. */
 interface DockData {
+    /** The user's background runs of this app that wait for them. */
+    runs_waiting?: number;
     position: DockPosition | "";
     /** The user has opened the bar once, or closed the note about it. */
     seen?: boolean;
@@ -695,6 +739,13 @@ interface DockSource {
     position?: DockPosition | undefined;
     load(): Promise<DockData>;
     change(ch: DockChange): Promise<DockData>;
+    /** Files other apps sent that this one has not taken: how many, asking
+     *  the app again to take them, and hearing when that changes. */
+    inbox?: {
+        count(): number;
+        offer(): void;
+        watch(f: () => void): void;
+    } | undefined;
 }
 
 /**
@@ -3814,6 +3865,8 @@ declare class AppsService {
     private readonly local;
     private handlers;
     private delivering;
+    /** Told when something was taken from the inbox, put off or left. @internal */
+    inboxChanged: (() => void) | undefined;
     private listening;
     /** Puts a file in the app's drive folder; set by the client. @internal */
     saveToDrive: ((blob: Blob, name: string) => Promise<void>) | null;
@@ -3899,6 +3952,11 @@ declare class AppsService {
      * Call it once the export has succeeded.
      */
     offer(blob: Blob, name: string): void;
+    /** How many sent files wait here that the app could take (it has a
+     *  receive handler) and has not. For the app bar. @internal */
+    waitingFiles(): number;
+    /** Offers the app everything that waits, what was put off too. @internal */
+    offerWaiting(): void;
     /** Removes a handoff from the inbox without taking it. */
     dismiss(id: string): void;
     /** Handoffs waiting for this app (sent while it was closed, or not yet
@@ -5135,7 +5193,7 @@ interface Me {
 }
 
 /** This release, as package.json names it (tests/report.test.mjs checks they agree). */
-declare const SDK_VERSION = "0.42.4";
+declare const SDK_VERSION = "0.43.0";
 
 /** Wire-format options shape returned by /v1/models.
  *  @deprecated Read `model.input_schema` (docs/input-schema.md). */
